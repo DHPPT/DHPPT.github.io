@@ -1,129 +1,125 @@
-<html>
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three.js webgpu - skinning</title>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+		<meta property="og:title" content="three.js webgpu - skinning">
+		<meta property="og:type" content="website">
+		<meta property="og:url" content="https://threejs.org/examples/webgl_tsl_skinning.html">
+		<meta property="og:image" content="https://threejs.org/examples/screenshots/webgl_tsl_skinning.jpg">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
 
-<head>
-    <title>Test</title>
-    <meta charset='utf-8' />
-    <meta name='renderer' content='webkit' />
-    <meta name='viewport'
-        content='width=device-width,initial-scale=1.0,minimum-scale=1.0,maximum-scale=1.0,user-scalable=no' />
-    <meta name='apple-mobile-web-app-capable' content='yes' />
-    <meta name='full-screen' content='true' />
-    <meta name='x5-fullscreen' content='true' />
-    <meta name='360-fullscreen' content='true' />
-    <meta http-equiv='expires' content='0' />
-    <meta http-equiv='X-UA-Compatible' content='IE=edge,chrome=1' />
-    <meta http-equiv='expires' content='0' />
-    <meta http-equiv='Cache-Control' content='no-siteapp' />
-</head>
+		<div id="info">
+			<a href="https://threejs.org/" target="_blank" rel="noopener" class="logo-link"></a>
 
-<body style="margin: 0;background-color: #888888;color: #fff;">
-    <!-- Splash screen start -->
-    <style type="text/css">
-        #splash {
-            position: absolute;
-            height: 100%;
-            width: 100%;
-            z-index: 99999999;
-            transition: opacity ease-in-out 300ms;
-            transform-origin: left top;
-            background-color: #888888;
-        }
-        
-        .splash-image {
-            position: absolute;
-            height: 100%;
-            width: 100%;
-            background-repeat: no-repeat;
-            background-position: 50% 30%;
-            background-image: url('splash.png');
-            background-size: auto;
-        }
+			<div class="title-wrapper">
+				<a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a><span>Skinning</span>
+			</div>
 
-        .powered-by {
-            display: flex;
-            justify-content: center;
-            align-items: flex-end;
-            width: 100%;
-            height: 90%;
-            color: #fff;
-            text-shadow: 1px 1px 2px rgb(0, 0, 0);
-            font-size: 16px;
-        }
-    </style>
-    <div id="splash">
-        <div class="splash-image">
-            <div class="powered-by">
-                <p>第一次加载时间有点长。。。</p>
-            </div>
-        </div>
-    </div>
-    <script>
-        (function() {
-            let splash = document.getElementById('splash');
-            let sm = "horizontal";
-            let du = parseInt("1000");
-            let ss = performance.now();
+			<small>
+				Basic skinning example using a model from Mixamo.
+			</small>
+		</div>
 
-            function fit() {
-                let flag = 0;
-                if (sm == "horizontal")
-                    flag = window.innerWidth < window.innerHeight ? 1 : 0;
-                else if (sm == "vertical")
-                    flag = window.innerWidth > window.innerHeight ? 2 : 0;
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+					"three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+					"three/tsl": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+				}
+			}
+		</script>
 
-                if (flag != 0) {
-                    splash.style.width = window.innerHeight + "px";
-                    splash.style.height = window.innerWidth + "px";
+		<script type="module">
 
-                    if (flag == 1) {
-                        splash.style.transform = "rotate(90deg)";
-                        splash.style.left = window.innerWidth;
-                    }
-                    else {
-                        splash.style.transform = "rotate(-90deg)";
-                        splash.style.top = window.innerHeight;
-                    }
-                }
-                else {
-                    splash.style.transform = "";
-                    splash.style.width = "100%";
-                    splash.style.height = "100%";
-                    splash.style.left = "0px";
-                    splash.style.top = "0px";
-                }
-            }
+			import * as THREE from 'three/webgpu';
+			import { WebGLNodesHandler } from 'three/addons/tsl/WebGLNodesHandler.js';
+			import { WebGLRenderer } from 'three';
 
-            function hide() {
-                window.removeEventListener("resize", fit);
-                delete window.hideSplashScreen;
+			import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-                let t = du - (performance.now() - ss);
-                if (t < 0) t = 0;
-                setTimeout(() => {
-                    splash.style.opacity = 0;
-                    setTimeout(() => splash.parentElement.removeChild(splash), 300);
-                }, t);
-            }
+			let camera, scene, renderer;
 
-            function onProgress(progress) {
-            }
+			let mixer, timer;
 
-            window.addEventListener("resize", fit);
-            window.hideSplashScreen = hide;
-            window.onSplashProgress = onProgress;
+			init();
 
-            fit();
-        })();
-    </script>
-    <!-- Splash screen end -->
+			function init() {
 
-    <script type="text/javascript" src="libs/min/laya.core.js"></script>
-    <script type="text/javascript" src="libs/min/laya.d3.js"></script>
-    <script type="text/javascript" src="libs/min/laya.ui.js"></script>
-    <script type="text/javascript" src="libs/min/laya.physics3D.js"></script>
-    <script type="text/javascript" src="libs/min/laya.bullet.js"></script>
-    <script type="text/javascript" src="js/bundle.js"></script>
-    <script type="text/javascript" src="js/index.js"></script>
-</body>
+				camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.01, 100 );
+				camera.position.set( 1, 2, 3 );
 
+				scene = new THREE.Scene();
+				scene.background = new THREE.Color( 0x3355aa );
+				camera.lookAt( 0, 1, 0 );
+
+				timer = new THREE.Timer();
+				timer.connect( document );
+
+				//lights
+
+				const light = new THREE.PointLight( 0xffffff, 1, 100 );
+				light.power = 2500;
+				camera.add( light );
+				scene.add( camera );
+
+				const ambient = new THREE.AmbientLight( 0x4466ff, 1 );
+				scene.add( ambient );
+
+				const loader = new GLTFLoader();
+				loader.load( 'models/gltf/Michelle.glb', function ( gltf ) {
+
+					const object = gltf.scene;
+					mixer = new THREE.AnimationMixer( object );
+
+					const action = mixer.clipAction( gltf.animations[ 0 ] );
+					action.play();
+
+					scene.add( object );
+
+				} );
+
+				//renderer
+
+				renderer = new WebGLRenderer( { antialias: true } );
+				renderer.setNodesHandler( new WebGLNodesHandler() );
+				renderer.setPixelRatio( window.devicePixelRatio );
+				renderer.setSize( window.innerWidth, window.innerHeight );
+				renderer.setAnimationLoop( animate );
+				renderer.toneMapping = THREE.LinearToneMapping;
+				renderer.toneMappingExposure = 0.4;
+				document.body.appendChild( renderer.domElement );
+
+				window.addEventListener( 'resize', onWindowResize );
+
+			}
+
+			function onWindowResize() {
+
+				camera.aspect = window.innerWidth / window.innerHeight;
+				camera.updateProjectionMatrix();
+
+				renderer.setSize( window.innerWidth, window.innerHeight );
+
+			}
+
+			function animate() {
+
+				timer.update();
+
+				const delta = timer.getDelta();
+
+				if ( mixer ) mixer.update( delta );
+
+				renderer.render( scene, camera );
+
+			}
+
+		</script>
+	</body>
 </html>
