@@ -12,7 +12,15 @@
 	</head>
 	<body>
 
-		<div id="info">
+		<div id="start-menu">
+			<div class="start-menu-content">
+				<h1 class="start-title">3D Character Scene</h1>
+				<p class="start-subtitle">Three.js Skinning Showcase</p>
+				<button id="start-btn" type="button">进入场景</button>
+			</div>
+		</div>
+
+		<div id="info" class="hidden">
 			<a href="https://threejs.org/" target="_blank" rel="noopener" class="logo-link"></a>
 
 			<div class="title-wrapper">
@@ -46,8 +54,22 @@
 			let camera, scene, renderer;
 
 			let mixer, timer;
+			let started = false;
 
-			init();
+			const startMenu = document.getElementById( 'start-menu' );
+			const startBtn = document.getElementById( 'start-btn' );
+			const info = document.getElementById( 'info' );
+
+			startBtn.addEventListener( 'click', () => {
+
+				if ( started ) return;
+				started = true;
+
+				startMenu.classList.add( 'hidden' );
+				info.classList.remove( 'hidden' );
+				init();
+
+			} );
 
 			function init() {
 

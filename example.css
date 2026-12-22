@@ -121,3 +121,76 @@ a {
 	text-transform: uppercase;
 	cursor: pointer;
 }
+
+#start-menu {
+	position: fixed;
+	inset: 0;
+	z-index: 200;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: radial-gradient(circle at center, #1e3366 0%, #0b1021 75%, #05070f 100%);
+	color: #ffffff;
+	font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+	transition: opacity 0.45s ease, visibility 0.45s ease;
+}
+
+#start-menu.hidden {
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+
+#info.hidden {
+	opacity: 0;
+	pointer-events: none;
+}
+
+#info {
+	transition: opacity 0.45s ease;
+}
+
+.start-menu-content {
+	text-align: center;
+	padding: 32px 40px;
+}
+
+.start-title {
+	margin: 0 0 10px;
+	font-size: clamp(28px, 4vw, 44px);
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+}
+
+.start-subtitle {
+	margin: 0 0 32px;
+	font-size: 15px;
+	color: rgba(255, 255, 255, 0.72);
+	letter-spacing: 0.08em;
+}
+
+#start-btn {
+	padding: 14px 40px;
+	font-size: 16px;
+	font-weight: 500;
+	letter-spacing: 0.12em;
+	color: #ffffff;
+	background: rgba(255, 255, 255, 0.1);
+	border: 1px solid rgba(255, 255, 255, 0.55);
+	border-radius: 999px;
+	cursor: pointer;
+	backdrop-filter: blur(8px);
+	transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#start-btn:hover {
+	background: rgba(255, 255, 255, 0.22);
+	border-color: #ffffff;
+	transform: translateY(-2px);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+#start-btn:active {
+	transform: translateY(0);
+}
