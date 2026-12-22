@@ -141,15 +141,6 @@ a {
 	pointer-events: none;
 }
 
-#info.hidden {
-	opacity: 0;
-	pointer-events: none;
-}
-
-#info {
-	transition: opacity 0.45s ease;
-}
-
 .start-menu-content {
 	text-align: center;
 	padding: 32px 40px;
