@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f2f2f7">
+  <title>图片浏览器 · 私人应用商店</title>
+  <link rel="stylesheet" href="album.css">
+</head>
+<body>
+  <div class="album-app">
+    <!-- 顶部 iOS 导航栏 -->
+    <header class="nav-bar">
+      <a class="back-btn" href="../../index.html">
+        <span class="back-chevron">‹</span>
+        <span>商店</span>
+      </a>
+      <div class="nav-center">
+        <div class="nav-title">图片浏览器</div>
+        <div id="nav-stats" class="nav-sub">0 张照片</div>
+      </div>
+      <button id="clear-btn" class="nav-action hidden" type="button">清空</button>
+    </header>
+
+    <!-- 隐藏原生文件选择器 -->
+    <input id="input-album" type="file" accept="image/*" multiple hidden>
+    <input id="input-camera" type="file" accept="image/*" capture="environment" hidden>
+    <input id="input-folder" type="file" accept="image/*" webkitdirectory multiple hidden>
+
+    <!-- 导入操作区 -->
+    <section class="import-bar">
+      <button id="btn-album" class="btn-primary" type="button">从手机相册选择图片</button>
+      <button id="btn-camera" class="btn-secondary" type="button">拍照</button>
+      <button id="btn-folder" class="btn-secondary" type="button">文件夹</button>
+    </section>
+
+    <!-- 筛选、排序与视图工具栏 -->
+    <section id="toolbar" class="toolbar hidden">
+      <div class="seg-control">
+        <button class="seg-btn active" type="button" data-filter="all">
+          全部 (<span id="count-all">0</span>)
+        </button>
+        <button class="seg-btn" type="button" data-filter="favorite">
+          收藏 (<span id="count-fav">0</span>)
+        </button>
+      </div>
+      <div class="tool-chips">
+        <button id="btn-sort" class="chip-btn" type="button">最新</button>
+        <button id="btn-layout" class="chip-btn" type="button">三列</button>
+      </div>
+    </section>
+
+    <!-- 空状态 -->
+    <section id="empty-state" class="empty-state">
+      <div class="empty-badge">
+        <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+          <circle cx="8.5" cy="9.5" r="1.5"></circle>
+          <path d="M21 15l-4.5-4.5a2 2 0 0 0-2.8 0L6 18"></path>
+        </svg>
+      </div>
+      <h2 class="empty-title">还没有导入照片</h2>
+      <p class="empty-desc">点击上方「从手机相册选择图片」，可一次多选手机照片进行高速本地预览、双指缩放与幻灯片播放。</p>
+      <div class="empty-privacy">所有图片仅在你的手机浏览器本地读取，绝不上传至任何服务器。</div>
+    </section>
+
+    <!-- 收藏为空状态 -->
+    <section id="empty-fav" class="empty-state hidden">
+      <div class="empty-badge fav">★</div>
+      <h2 class="empty-title">暂无收藏照片</h2>
+      <p class="empty-desc">点开任意图片后点击底部的「收藏」，即可在这里快速筛选查看。</p>
+    </section>
+
+    <!-- 照片画廊容器 -->
+    <main id="gallery" class="gallery grid-3"></main>
+  </div>
+
+  <!-- 沉浸式全屏灯箱（支持双指缩放、双击放大、左右滑动） -->
+  <div id="lightbox" class="lightbox hidden" aria-hidden="true">
+    <div class="lb-header">
+      <button id="lb-close" class="lb-text-btn" type="button">关闭</button>
+      <div class="lb-title-wrap">
+        <div id="lb-counter" class="lb-counter">1 / 1</div>
+        <div id="lb-filename" class="lb-filename"></div>
+      </div>
+      <button id="lb-slideshow" class="lb-text-btn" type="button">播放</button>
+    </div>
+
+    <div id="lb-stage" class="lb-stage">
+      <button id="lb-prev" class="lb-arrow lb-arrow-left" type="button" aria-label="上一张">‹</button>
+      <img id="lb-img" class="lb-img" alt="预览图片" draggable="false">
+      <button id="lb-next" class="lb-arrow lb-arrow-right" type="button" aria-label="下一张">›</button>
+      <div id="lb-zoom-pill" class="lb-zoom-pill hidden">1.0×</div>
+    </div>
+
+    <!-- 图片信息抽屉 -->
+    <div id="lb-info-drawer" class="lb-info-drawer hidden">
+      <div class="info-line"><span>文件名</span><strong id="info-name">-</strong></div>
+      <div class="info-line"><span>分辨率</span><strong id="info-dim">-</strong></div>
+      <div class="info-line"><span>大小 / 格式</span><strong id="info-size">-</strong></div>
+      <div class="info-line"><span>修改时间</span><strong id="info-date">-</strong></div>
+    </div>
+
+    <div class="lb-footer">
+      <button id="lb-fav" class="lb-tool" type="button">
+        <span id="lb-fav-icon" class="lb-tool-icon">☆</span>
+        <span id="lb-fav-label">收藏</span>
+      </button>
+      <button id="lb-rotate" class="lb-tool" type="button">
+        <span class="lb-tool-icon">↻</span>
+        <span>旋转</span>
+      </button>
+      <button id="lb-reset-zoom" class="lb-tool" type="button">
+        <span class="lb-tool-icon">⊡</span>
+        <span>适配</span>
+      </button>
+      <button id="lb-info" class="lb-tool" type="button">
+        <span class="lb-tool-icon">ⓘ</span>
+        <span>信息</span>
+      </button>
+      <button id="lb-delete" class="lb-tool danger" type="button">
+        <span class="lb-tool-icon">✕</span>
+        <span>移出</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="album.js"></script>
+</body>
+</html>

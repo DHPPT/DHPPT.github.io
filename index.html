@@ -1,133 +1,119 @@
 <!DOCTYPE html>
-<html lang="en">
-	<head>
-		<title>three.js webgpu - skinning</title>
-		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
-		<meta property="og:title" content="three.js webgpu - skinning">
-		<meta property="og:type" content="website">
-		<meta property="og:url" content="https://threejs.org/examples/webgl_tsl_skinning.html">
-		<meta property="og:image" content="https://threejs.org/examples/screenshots/webgl_tsl_skinning.jpg">
-		<link type="text/css" rel="stylesheet" href="example.css">
-	</head>
-	<body>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f2f2f7">
+  <title>私人应用商店</title>
+  <link rel="stylesheet" href="store.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部 iOS Large Title 头部 -->
+    <header class="store-header">
+      <div class="header-meta">
+        <span id="header-date" class="header-date">今天</span>
+        <span class="header-badge">Private Store</span>
+      </div>
+      <div class="header-title-row">
+        <h1 id="header-title" class="large-title">探索</h1>
+        <button id="theme-toggle" class="avatar-btn" type="button" aria-label="切换深浅色主题" title="切换深浅色主题">
+          <span id="theme-icon">◐</span>
+        </button>
+      </div>
+    </header>
 
-		<div id="start-menu">
-			<div class="start-menu-content">
-				<h1 class="start-title">3D Character Scene</h1>
-				<p class="start-subtitle">Three.js Skinning Showcase</p>
-				<button id="start-btn" type="button">进入场景</button>
-			</div>
-		</div>
+    <!-- Tab 1: Today 探索页 -->
+    <main id="view-today" class="store-main active">
+      <section class="section-block">
+        <div id="featured-list" class="featured-grid"></div>
+      </section>
 
-		<script type="importmap">
-			{
-				"imports": {
-					"three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
-					"three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
-					"three/tsl": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
-					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
-				}
-			}
-		</script>
+      <section class="section-block">
+        <div class="section-head">
+          <h2 class="section-title">快速启动</h2>
+          <button class="section-link" type="button" data-switch-tab="apps">查看全部</button>
+        </div>
+        <div id="today-quick-list" class="app-list-card"></div>
+      </section>
 
-		<script type="module">
+      <section class="section-block">
+        <div class="coming-soon-card">
+          <div class="coming-icon">＋</div>
+          <div class="coming-text">
+            <div class="coming-title">持续扩展中的私人应用库</div>
+            <div class="coming-desc">在 store.js 的 APPS 列表中新增一项即可上架新页面</div>
+          </div>
+        </div>
+      </section>
+    </main>
 
-			import * as THREE from 'three/webgpu';
-			import { WebGLNodesHandler } from 'three/addons/tsl/WebGLNodesHandler.js';
-			import { WebGLRenderer } from 'three';
+    <!-- Tab 2: Apps 应用分类页 -->
+    <main id="view-apps" class="store-main">
+      <section class="section-block">
+        <div id="category-pills" class="category-pills"></div>
+        <div id="apps-full-list" class="app-list-card"></div>
+      </section>
+    </main>
 
-			import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    <!-- Tab 3: Search 搜索页 -->
+    <main id="view-search" class="store-main">
+      <section class="section-block">
+        <div class="search-box">
+          <span class="search-icon">⌕</span>
+          <input
+            id="search-input"
+            class="search-input"
+            type="search"
+            placeholder="搜索应用名称、功能或标签"
+            autocomplete="off"
+          >
+          <button id="search-clear" class="search-clear hidden" type="button" aria-label="清空搜索">✕</button>
+        </div>
+        <div id="search-results" class="app-list-card"></div>
+      </section>
+    </main>
 
-			let camera, scene, renderer;
+    <!-- 底部 iOS 毛玻璃导航栏 -->
+    <nav class="tab-bar" aria-label="主导航">
+      <button class="tab-item active" type="button" data-tab="today">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="3" width="16" height="18" rx="3"></rect>
+          <line x1="8" y1="8" x2="16" y2="8"></line>
+          <line x1="8" y1="12" x2="16" y2="12"></line>
+          <line x1="8" y1="16" x2="12" y2="16"></line>
+        </svg>
+        <span>探索</span>
+      </button>
+      <button class="tab-item" type="button" data-tab="apps">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7.5" height="7.5" rx="2"></rect>
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="2"></rect>
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="2"></rect>
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"></rect>
+        </svg>
+        <span>应用</span>
+      </button>
+      <button class="tab-item" type="button" data-tab="search">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <span>搜索</span>
+      </button>
+    </nav>
+  </div>
 
-			let mixer, timer;
-			let started = false;
+  <!-- iOS App 详情底部抽屉 -->
+  <div id="detail-backdrop" class="sheet-backdrop hidden" aria-hidden="true">
+    <div id="detail-sheet" class="detail-sheet" role="dialog" aria-modal="true">
+      <div class="sheet-handle"></div>
+      <div id="detail-content"></div>
+    </div>
+  </div>
 
-			const startMenu = document.getElementById( 'start-menu' );
-			const startBtn = document.getElementById( 'start-btn' );
-
-			startBtn.addEventListener( 'click', () => {
-
-				if ( started ) return;
-				started = true;
-
-				startMenu.classList.add( 'hidden' );
-				init();
-
-			} );
-
-			function init() {
-
-				camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.01, 100 );
-				camera.position.set( 1, 2, 3 );
-
-				scene = new THREE.Scene();
-				scene.background = new THREE.Color( 0x3355aa );
-				camera.lookAt( 0, 1, 0 );
-
-				timer = new THREE.Timer();
-				timer.connect( document );
-
-				//lights
-
-				const light = new THREE.PointLight( 0xffffff, 1, 100 );
-				light.power = 2500;
-				camera.add( light );
-				scene.add( camera );
-
-				const ambient = new THREE.AmbientLight( 0x4466ff, 1 );
-				scene.add( ambient );
-
-				const loader = new GLTFLoader();
-				loader.load( 'models/gltf/Michelle.glb', function ( gltf ) {
-
-					const object = gltf.scene;
-					mixer = new THREE.AnimationMixer( object );
-
-					const action = mixer.clipAction( gltf.animations[ 0 ] );
-					action.play();
-
-					scene.add( object );
-
-				} );
-
-				//renderer
-
-				renderer = new WebGLRenderer( { antialias: true } );
-				renderer.setNodesHandler( new WebGLNodesHandler() );
-				renderer.setPixelRatio( window.devicePixelRatio );
-				renderer.setSize( window.innerWidth, window.innerHeight );
-				renderer.setAnimationLoop( animate );
-				renderer.toneMapping = THREE.LinearToneMapping;
-				renderer.toneMappingExposure = 0.4;
-				document.body.appendChild( renderer.domElement );
-
-				window.addEventListener( 'resize', onWindowResize );
-
-			}
-
-			function onWindowResize() {
-
-				camera.aspect = window.innerWidth / window.innerHeight;
-				camera.updateProjectionMatrix();
-
-				renderer.setSize( window.innerWidth, window.innerHeight );
-
-			}
-
-			function animate() {
-
-				timer.update();
-
-				const delta = timer.getDelta();
-
-				if ( mixer ) mixer.update( delta );
-
-				renderer.render( scene, camera );
-
-			}
-
-		</script>
-	</body>
+  <script src="store.js"></script>
+</body>
 </html>

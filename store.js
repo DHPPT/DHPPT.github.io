@@ -1,0 +1,320 @@
+// 私人应用市场注册表：以后新增应用只需在这里加一条对象并放好对应页面即可
+const APPS = [
+  {
+    id: 'album',
+    name: '图片浏览器',
+    subtitle: '手机本地相册极速浏览与缩放',
+    eyebrow: '实用工具 · 本地隐私',
+    heroTitle: '随时浏览你的\n手机相册原图',
+    heroBgClass: 'hero-bg-album',
+    iconClass: 'icon-album',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+        <circle cx="8.5" cy="9.5" r="1.5"></circle>
+        <path d="M21 15l-4.5-4.5a2 2 0 0 0-2.8 0L6 18"></path>
+      </svg>
+    `,
+    heroArtHtml: `
+      <div class="art-album-stack">
+        <div class="art-photo p1"></div>
+        <div class="art-photo p2"></div>
+        <div class="art-photo p3"></div>
+      </div>
+    `,
+    category: '工具',
+    version: 'v1.0',
+    runtime: '纯本地 · 零上传',
+    platform: '手机 / PC',
+    tags: ['相册', '双指缩放', '纯本地'],
+    url: './apps/album/index.html',
+    description: '专为移动端优化的轻量本地图片浏览器。直接从手机相册多选或拍照导入，照片仅在当前设备浏览器内存中预览，不上传任何服务器。',
+    features: [
+      '支持手机相册多选导入、拍照添加与 PC 选整个文件夹',
+      '三列网格 / 两列大图 / 详情列表一键切换',
+      '沉浸式灯箱：左右滑动切图、双指捏合缩放、双击放大',
+      '支持收藏筛选、旋转角度、幻灯片自动播放与图片参数查看'
+    ]
+  },
+  {
+    id: 'character',
+    name: '人物测试场景',
+    subtitle: 'Three.js 3D 角色骨骼动画展示',
+    eyebrow: '3D 实验 · THREE.JS',
+    heroTitle: '实时 3D 人物\n骨骼蒙皮测试',
+    heroBgClass: 'hero-bg-character',
+    iconClass: 'icon-character',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path>
+        <path d="M12 12l8-4.5"></path>
+        <path d="M12 12v9"></path>
+        <path d="M12 12L4 7.5"></path>
+      </svg>
+    `,
+    heroArtHtml: `
+      <div class="art-3d-stage">
+        <div class="art-3d-ring"></div>
+        <div class="art-3d-figure">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5.5" r="2.5"></circle>
+            <path d="M12 8.5v6"></path>
+            <path d="M8 10.5l4 1.5 4-1.5"></path>
+            <path d="M9.5 20l2.5-5.5 2.5 5.5"></path>
+          </svg>
+        </div>
+      </div>
+    `,
+    category: '3D 场景',
+    version: 'v1.1',
+    runtime: 'Three.js WebGL',
+    platform: '触控 360°',
+    tags: ['3D', '骨骼动画', 'GLB'],
+    url: './apps/character/index.html',
+    description: '基于 Three.js 渲染的 3D 人物骨骼蒙皮（Skinning）动画测试场景，内置 Michelle.glb 模型，支持手机单指旋转视角、双指缩放与动画播放控制。',
+    features: [
+      '实时加载 GLB 角色模型与骨骼动画（AnimationMixer）',
+      '适配手机触控：单指旋转观察、双指捏合缩放',
+      '支持随时暂停/继续动画与一键重置镜头视角',
+      '左上角一键返回私人应用商店'
+    ]
+  }
+];
+
+const TAB_TITLES = {
+  today: '探索',
+  apps: '应用',
+  search: '搜索'
+};
+
+let activeCategory = '全部';
+
+function formatChineseDate() {
+  const now = new Date();
+  const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  return `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
+}
+
+function createAppRow(app) {
+  const row = document.createElement('div');
+  row.className = 'app-row';
+  row.innerHTML = `
+    <div class="app-icon ${app.iconClass}">${app.iconSvg}</div>
+    <div class="app-row-info">
+      <div class="app-row-name">${app.name}</div>
+      <div class="app-row-sub">${app.subtitle}</div>
+      <div class="app-row-tags">
+        ${app.tags.map((t) => `<span class="mini-tag">${t}</span>`).join('')}
+      </div>
+    </div>
+    <a class="open-pill open-pill-default" href="${app.url}">打开</a>
+  `;
+
+  const openLink = row.querySelector('a.open-pill');
+  openLink.addEventListener('click', (e) => e.stopPropagation());
+  row.addEventListener('click', () => openDetailSheet(app));
+  return row;
+}
+
+function renderFeatured() {
+  const container = document.getElementById('featured-list');
+  container.innerHTML = '';
+
+  APPS.forEach((app) => {
+    const card = document.createElement('article');
+    card.className = `hero-card ${app.heroBgClass}`;
+    card.innerHTML = `
+      <div class="hero-top">
+        <div class="hero-eyebrow">${app.eyebrow}</div>
+        <h2 class="hero-title">${app.heroTitle.replace(/\n/g, '<br>')}</h2>
+      </div>
+      <div class="hero-art">${app.heroArtHtml}</div>
+      <div class="hero-footer">
+        <div class="app-icon sm ${app.iconClass}">${app.iconSvg}</div>
+        <div class="hero-footer-info">
+          <div class="hero-footer-name">${app.name}</div>
+          <div class="hero-footer-sub">${app.subtitle}</div>
+        </div>
+        <a class="open-pill open-pill-light" href="${app.url}">打开</a>
+      </div>
+    `;
+
+    const openLink = card.querySelector('a.open-pill');
+    openLink.addEventListener('click', (e) => e.stopPropagation());
+    card.addEventListener('click', () => openDetailSheet(app));
+    container.appendChild(card);
+  });
+}
+
+function renderQuickList() {
+  const container = document.getElementById('today-quick-list');
+  container.innerHTML = '';
+  APPS.forEach((app) => container.appendChild(createAppRow(app)));
+}
+
+function renderCategoryPills() {
+  const container = document.getElementById('category-pills');
+  const categories = ['全部', ...Array.from(new Set(APPS.map((a) => a.category)))];
+  container.innerHTML = '';
+
+  categories.forEach((cat) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `cat-pill ${cat === activeCategory ? 'active' : ''}`;
+    btn.textContent = cat;
+    btn.addEventListener('click', () => {
+      activeCategory = cat;
+      renderCategoryPills();
+      renderAppsFullList();
+    });
+    container.appendChild(btn);
+  });
+}
+
+function renderAppsFullList() {
+  const container = document.getElementById('apps-full-list');
+  container.innerHTML = '';
+  const filtered = activeCategory === '全部'
+    ? APPS
+    : APPS.filter((a) => a.category === activeCategory);
+
+  filtered.forEach((app) => container.appendChild(createAppRow(app)));
+}
+
+function renderSearchResults(keyword) {
+  const container = document.getElementById('search-results');
+  const q = (keyword || '').trim().toLowerCase();
+  const matched = !q
+    ? APPS
+    : APPS.filter((app) => {
+        const hay = `${app.name} ${app.subtitle} ${app.category} ${app.description} ${app.tags.join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+  container.innerHTML = '';
+  if (matched.length === 0) {
+    const emptyEl = document.createElement('div');
+    emptyEl.className = 'empty-search';
+    emptyEl.textContent = `没有找到与「${keyword.trim()}」相关的应用`;
+    container.appendChild(emptyEl);
+    return;
+  }
+  matched.forEach((app) => container.appendChild(createAppRow(app)));
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll('.store-main').forEach((el) => {
+    el.classList.toggle('active', el.id === `view-${tabName}`);
+  });
+  document.querySelectorAll('.tab-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+  document.getElementById('header-title').textContent = TAB_TITLES[tabName] || '探索';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function openDetailSheet(app) {
+  const backdrop = document.getElementById('detail-backdrop');
+  const content = document.getElementById('detail-content');
+  content.innerHTML = `
+    <div class="detail-header">
+      <div class="app-icon lg ${app.iconClass}">${app.iconSvg}</div>
+      <div>
+        <h3 class="detail-title">${app.name}</h3>
+        <p class="detail-subtitle">${app.subtitle}</p>
+      </div>
+    </div>
+    <div class="detail-stats">
+      <div>
+        <div class="stat-label">分类</div>
+        <div class="stat-value">${app.category}</div>
+      </div>
+      <div>
+        <div class="stat-label">运行方式</div>
+        <div class="stat-value">${app.runtime}</div>
+      </div>
+      <div>
+        <div class="stat-label">适配</div>
+        <div class="stat-value">${app.platform}</div>
+      </div>
+    </div>
+    <p class="detail-desc">${app.description}</p>
+    <ul class="feature-list">
+      ${app.features.map((f) => `<li><span class="feature-dot">•</span><span>${f}</span></li>`).join('')}
+    </ul>
+    <a class="open-pill open-pill-primary" href="${app.url}">打开应用</a>
+  `;
+  backdrop.classList.remove('hidden');
+  backdrop.setAttribute('aria-hidden', 'false');
+}
+
+function closeDetailSheet() {
+  const backdrop = document.getElementById('detail-backdrop');
+  backdrop.classList.add('hidden');
+  backdrop.setAttribute('aria-hidden', 'true');
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('private_store_theme');
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const theme = saved || (prefersDark ? 'dark' : 'light');
+  applyTheme(theme);
+
+  document.getElementById('theme-toggle').addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    const next = current === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('private_store_theme', next);
+    applyTheme(next);
+  });
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
+  }
+  const icon = document.getElementById('theme-icon');
+  if (icon) {
+    icon.textContent = theme === 'dark' ? '☀' : '☾';
+  }
+}
+
+function init() {
+  document.getElementById('header-date').textContent = formatChineseDate();
+  initTheme();
+  renderFeatured();
+  renderQuickList();
+  renderCategoryPills();
+  renderAppsFullList();
+  renderSearchResults('');
+
+  document.querySelectorAll('.tab-item').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  document.querySelectorAll('[data-switch-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.switchTab));
+  });
+
+  const searchInput = document.getElementById('search-input');
+  const searchClear = document.getElementById('search-clear');
+  searchInput.addEventListener('input', () => {
+    const val = searchInput.value;
+    searchClear.classList.toggle('hidden', val.length === 0);
+    renderSearchResults(val);
+  });
+  searchClear.addEventListener('click', () => {
+    searchInput.value = '';
+    searchClear.classList.add('hidden');
+    renderSearchResults('');
+    searchInput.focus();
+  });
+
+  const backdrop = document.getElementById('detail-backdrop');
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) closeDetailSheet();
+  });
+}
+
+document.addEventListener('DOMContentLoaded', init);
