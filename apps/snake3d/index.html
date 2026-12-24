@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0b1220">
+  <title>地面贪吃蛇 3D · 私人应用商店</title>
+  <link rel="stylesheet" href="snake3d.css">
+</head>
+<body>
+  <div id="game-root">
+    <div id="canvas-wrap"></div>
+
+    <!-- 顶部 HUD -->
+    <header class="hud-top">
+      <div class="hud-top-left">
+        <a class="pill-btn" href="../../index.html">‹ 商店</a>
+        <div class="level-chip">
+          <span class="level-dot"></span>
+          <span>关卡 01 · 剩余食物 <strong id="food-left">45</strong></span>
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <button id="btn-cam" class="pill-btn" type="button">追尾</button>
+        <button id="btn-restart-top" class="pill-btn" type="button">重开</button>
+      </div>
+    </header>
+
+    <!-- 实时三蛇排行榜 + 迷你雷达 -->
+    <aside class="hud-side">
+      <div id="leaderboard" class="leaderboard"></div>
+      <div class="minimap-wrap">
+        <canvas id="minimap" width="112" height="112"></canvas>
+      </div>
+    </aside>
+
+    <!-- 淘汰/播报轻提示 -->
+    <div id="event-banner" class="event-banner hidden"></div>
+
+    <!-- 底部转向滑杆控制器 -->
+    <section class="controls-dock" aria-label="转向滑杆控制">
+      <div class="slider-labels">
+        <span>‹ 左转</span>
+        <span id="steer-readout" class="steer-center">直行</span>
+        <span>右转 ›</span>
+      </div>
+      <div id="steer-track" class="steer-track" role="slider" aria-label="贪吃蛇转向滑杆" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+        <div class="steer-center-mark"></div>
+        <div id="steer-fill" class="steer-fill"></div>
+        <div id="steer-thumb" class="steer-thumb">
+          <span class="thumb-grip"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 开始界面 -->
+    <div id="start-overlay" class="overlay">
+      <div class="modal-card">
+        <div class="modal-badge">关卡 01 · 三蛇争霸</div>
+        <h1 class="modal-title">地面贪吃蛇 3D</h1>
+        <p class="modal-desc">
+          竞技场内共有 <strong>3 只初始贪吃蛇</strong>（你 + 2 只 AI 对手）。拖动底部滑杆控制转向，抢吃地面能量果让自己不断变长！
+        </p>
+        <ul class="rule-list">
+          <li><span>🏆</span><span>食物全部吃完时，<strong>长度第一</strong>即获胜（对手全灭也可直接获胜）</span></li>
+          <li><span>💥</span><span>撞击<strong>围墙</strong>或<strong>敌方贪吃蛇</strong>立即判定失败</span></li>
+          <li><span>🕹️</span><span>左右拖动底部<strong>滑杆</strong>控制转向，松手自动回中直行</span></li>
+        </ul>
+        <button id="btn-start" class="primary-btn" type="button">开始挑战</button>
+      </div>
+    </div>
+
+    <!-- 结算界面 -->
+    <div id="result-overlay" class="overlay hidden">
+      <div class="modal-card">
+        <div id="result-badge" class="modal-badge">结算</div>
+        <h2 id="result-title" class="modal-title">游戏结束</h2>
+        <p id="result-reason" class="modal-desc"></p>
+        <div id="result-ranks" class="result-ranks"></div>
+        <div class="modal-actions">
+          <button id="btn-retry" class="primary-btn" type="button">再来一局</button>
+          <a class="secondary-btn" href="../../index.html">返回商店</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module" src="snake3d.js"></script>
+</body>
+</html>

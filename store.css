@@ -215,6 +215,13 @@ button {
     linear-gradient(145deg, #05070d 0%, #111827 50%, #1c1026 100%);
 }
 
+.hero-bg-snake {
+  background:
+    radial-gradient(circle at 75% 28%, rgba(52, 211, 153, 0.36) 0%, transparent 46%),
+    radial-gradient(circle at 22% 72%, rgba(14, 165, 233, 0.3) 0%, transparent 50%),
+    linear-gradient(145deg, #064e3b 0%, #0f172a 56%, #1e1b4b 100%);
+}
+
 .hero-top {
   padding: 20px 20px 0;
   position: relative;
@@ -379,6 +386,34 @@ button {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 0 26px rgba(56, 189, 248, 0.55);
 }
 
+.art-snake-arena {
+  position: relative;
+  width: 176px;
+  height: 112px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.58);
+  border: 1.5px solid rgba(52, 211, 153, 0.48);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.art-snake-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.art-snake-svg {
+  position: relative;
+  z-index: 2;
+}
+
 .hero-footer {
   display: flex;
   align-items: center;
@@ -448,6 +483,10 @@ button {
 
 .icon-screensaver {
   background: linear-gradient(145deg, #0f172a 0%, #7c2d12 52%, #0284c7 100%);
+}
+
+.icon-snake {
+  background: linear-gradient(145deg, #10b981 0%, #0ea5e9 100%);
 }
 
 .open-pill {

@@ -113,6 +113,49 @@ const APPS = [
       '竖屏手机自动适配完整画幅，不裁切黑洞光环（可切回原始比例）',
       '轻触屏幕可调节速度、省电/高清画质、暂停、全屏与极简屏保时钟'
     ]
+  },
+  {
+    id: 'snake3d',
+    name: '地面贪吃蛇 3D',
+    subtitle: '滑杆控向 · 三蛇竞技场大乱斗',
+    eyebrow: '3D 游戏 · 关卡 01',
+    heroTitle: '三蛇同场竞速\n吃光能量果称王',
+    heroBgClass: 'hero-bg-snake',
+    iconClass: 'icon-snake',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 17c0-3 2.5-4.5 5.5-4.5S16 11 16 8s-2.2-4-5-4"></path>
+        <circle cx="17.5" cy="17.5" r="2" fill="currentColor" stroke="none"></circle>
+        <circle cx="9.5" cy="4" r="1.5" fill="currentColor" stroke="none"></circle>
+      </svg>
+    `,
+    heroArtHtml: `
+      <div class="art-snake-arena">
+        <div class="art-snake-grid"></div>
+        <svg class="art-snake-svg" width="144" height="84" viewBox="0 0 144 84" fill="none">
+          <path d="M18 62 C36 62, 40 24, 66 24 C90 24, 92 56, 118 46" stroke="#34d399" stroke-width="11" stroke-linecap="round"/>
+          <circle cx="118" cy="46" r="8" fill="#38bdf8"/>
+          <circle cx="121" cy="43" r="1.8" fill="#ffffff"/>
+          <circle cx="121" cy="49" r="1.8" fill="#ffffff"/>
+          <path d="M22 22 C44 16, 48 44, 62 56" stroke="#fb7185" stroke-width="7" stroke-linecap="round" opacity="0.88"/>
+          <circle cx="102" cy="20" r="5" fill="#facc15"/>
+          <circle cx="44" cy="64" r="4" fill="#38bdf8"/>
+        </svg>
+      </div>
+    `,
+    category: '3D 游戏',
+    version: 'v1.0',
+    runtime: 'Three.js 3D',
+    platform: '滑杆控向',
+    tags: ['3D游戏', '贪吃蛇', 'AI对战'],
+    url: './apps/snake3d/index.html',
+    description: '基于 Three.js 打造的 3D 地面贪吃蛇竞技场。单个区域关卡内包含你与 2 只 AI 贪吃蛇，通过底部转向滑杆自由走位抢吃食物，撞墙或撞敌即败，吃完所有食物后最长者胜出。',
+    features: [
+      '专为手机设计的底部转向滑杆，左右滑动丝滑转向，松手自动回中直行',
+      '单关卡三蛇同场竞技（玩家 + 赤焰 AI + 紫影 AI）与实时长度排行',
+      '固定 45 颗地面能量果（含双倍黄金果），吃完最长获胜，撞墙/撞敌即失败',
+      '内置追尾/高空双视角切换与右上角实时迷你雷达小地图'
+    ]
   }
 ];
 
