@@ -208,6 +208,13 @@ button {
     linear-gradient(145deg, #1e1b4b 0%, #1d4ed8 55%, #0f172a 100%);
 }
 
+.hero-bg-screensaver {
+  background:
+    radial-gradient(circle at 65% 42%, rgba(251, 146, 60, 0.32) 0%, transparent 44%),
+    radial-gradient(circle at 30% 60%, rgba(56, 189, 248, 0.28) 0%, transparent 48%),
+    linear-gradient(145deg, #05070d 0%, #111827 50%, #1c1026 100%);
+}
+
 .hero-top {
   padding: 20px 20px 0;
   position: relative;
@@ -333,6 +340,45 @@ button {
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
 }
 
+.art-blackhole {
+  position: relative;
+  width: 156px;
+  height: 122px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bh-halo {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: conic-gradient(from 40deg, #fb923c, #f43f5e, #38bdf8, #818cf8, #fb923c);
+  filter: blur(10px);
+  opacity: 0.72;
+}
+
+.bh-disk {
+  position: absolute;
+  width: 150px;
+  height: 34px;
+  border-radius: 50%;
+  transform: rotate(-18deg);
+  border: 2.5px solid rgba(251, 191, 36, 0.85);
+  box-shadow: 0 0 18px rgba(251, 146, 60, 0.65), inset 0 0 12px rgba(56, 189, 248, 0.55);
+}
+
+.bh-core {
+  position: relative;
+  z-index: 2;
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: #020308;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 0 26px rgba(56, 189, 248, 0.55);
+}
+
 .hero-footer {
   display: flex;
   align-items: center;
@@ -398,6 +444,10 @@ button {
 
 .icon-character {
   background: linear-gradient(145deg, #6366f1 0%, #1e3a8a 100%);
+}
+
+.icon-screensaver {
+  background: linear-gradient(145deg, #0f172a 0%, #7c2d12 52%, #0284c7 100%);
 }
 
 .open-pill {

@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#000000">
+  <title>屏保测试 · Singularity</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #000000;
+      color: #ffffff;
+      overscroll-behavior: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    }
+
+    #shader-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      background: #000000;
+    }
+
+    /* 可选屏保大时钟叠层 */
+    .clock-overlay {
+      position: fixed;
+      top: calc(44px + env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      text-shadow: 0 4px 24px rgba(0, 0, 0, 0.55);
+    }
+
+    .clock-overlay.visible {
+      opacity: 1;
+    }
+
+    .clock-time {
+      font-size: clamp(52px, 15vw, 88px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      color: rgba(255, 255, 255, 0.88);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .clock-date {
+      margin-top: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: rgba(255, 255, 255, 0.68);
+    }
+
+    /* 首次进入极简提示（自动淡出） */
+    .intro-hint {
+      position: fixed;
+      left: 50%;
+      bottom: calc(28px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 15;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.82);
+      background: rgba(15, 18, 28, 0.56);
+      border: 0.5px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.5s ease;
+    }
+
+    .intro-hint.hidden {
+      opacity: 0;
+    }
+
+    /* 轻触呼出的全屏 HUD */
+    .hud {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.26s ease, visibility 0.26s ease;
+    }
+
+    .hud.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0) 100%);
+    }
+
+    .hud-top-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-title {
+      flex: 1;
+      text-align: center;
+      min-width: 0;
+    }
+
+    .hud-title-main {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #ffffff;
+    }
+
+    .hud-title-sub {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.68);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hud-bottom {
+      padding: 18px 14px calc(18px + env(safe-area-inset-bottom));
+      background: linear-gradient(0deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .hud-dock {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      max-width: 100%;
+    }
+
+    .glass-btn {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 0.5px solid rgba(255, 255, 255, 0.22);
+      background: rgba(18, 22, 32, 0.66);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    .glass-btn:active {
+      transform: scale(0.94);
+    }
+
+    .glass-btn.active {
+      background: rgba(10, 132, 255, 0.78);
+      border-color: rgba(125, 211, 252, 0.65);
+    }
+
+    .error-banner {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      text-align: center;
+      background: #05070d;
+      gap: 14px;
+    }
+
+    .error-banner.show {
+      display: flex;
+    }
+
+    .error-banner p {
+      margin: 0;
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.72);
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="shader-canvas"></canvas>
+
+  <!-- 可选极简屏保时钟 -->
+  <div id="clock-overlay" class="clock-overlay" aria-hidden="true">
+    <div id="clock-time" class="clock-time">00:00</div>
+    <div id="clock-date" class="clock-date"></div>
+  </div>
+
+  <!-- 首次进入自动消失的轻提示 -->
+  <div id="intro-hint" class="intro-hint">轻触屏幕呼出控制 · Singularity 黑洞屏保</div>
+
+  <!-- 默认隐藏的全屏控制 HUD -->
+  <div id="hud" class="hud" aria-hidden="true">
+    <div class="hud-top">
+      <a class="glass-btn" href="../../index.html">‹ 商店</a>
+      <div class="hud-title">
+        <div class="hud-title-main">Singularity</div>
+        <div id="fps-badge" class="hud-title-sub">@XorDev · -- FPS</div>
+      </div>
+      <div class="hud-top-right">
+        <button id="btn-wake" class="glass-btn" type="button">常亮</button>
+        <button id="btn-fullscreen" class="glass-btn" type="button">全屏</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="hud-dock">
+        <button id="btn-play" class="glass-btn" type="button">暂停</button>
+        <button id="btn-speed" class="glass-btn" type="button">速度 1×</button>
+        <button id="btn-quality" class="glass-btn" type="button">标准画质</button>
+        <button id="btn-fit" class="glass-btn" type="button">自适应画幅</button>
+        <button id="btn-clock" class="glass-btn" type="button">时钟</button>
+        <button id="btn-hide" class="glass-btn" type="button">隐藏</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WebGL 不可用降级提示 -->
+  <div id="error-banner" class="error-banner">
+    <strong id="error-title">无法初始化 WebGL 着色器</strong>
+    <p id="error-detail">当前浏览器未启用或不支持 WebGL。</p>
+    <a class="glass-btn" href="../../index.html">返回应用商店</a>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('shader-canvas');
+      const hud = document.getElementById('hud');
+      const introHint = document.getElementById('intro-hint');
+      const fpsBadge = document.getElementById('fps-badge');
+      const clockOverlay = document.getElementById('clock-overlay');
+      const clockTimeEl = document.getElementById('clock-time');
+      const clockDateEl = document.getElementById('clock-date');
+      const btnPlay = document.getElementById('btn-play');
+      const btnSpeed = document.getElementById('btn-speed');
+      const btnQuality = document.getElementById('btn-quality');
+      const btnFit = document.getElementById('btn-fit');
+      const btnClock = document.getElementById('btn-clock');
+      const btnWake = document.getElementById('btn-wake');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+      const btnHide = document.getElementById('btn-hide');
+      const errorBanner = document.getElementById('error-banner');
+      const errorDetail = document.getElementById('error-detail');
+
+      // WebGL2 (GLSL ES 3.00) —— 完整保留 @XorDev "Singularity" 核心着色器算法
+      const VS_300 = `#version 300 es
+        const vec2 POS[3] = vec2[3](
+          vec2(-1.0, -1.0),
+          vec2( 3.0, -1.0),
+          vec2(-1.0,  3.0)
+        );
+        void main() {
+          gl_Position = vec4(POS[gl_VertexID], 0.0, 1.0);
+        }
+      `;
+
+      const FS_300 = `#version 300 es
+        precision highp float;
+        uniform vec2 iResolution;
+        uniform float iTime;
+        uniform float uAdaptiveFit;
+        out vec4 fragColor;
+
+        /*
+          "Singularity" by @XorDev
+          A whirling blackhole.
+        */
+        void mainImage(out vec4 O, vec2 F) {
+          // Iterator and attenuation (distance-squared)
+          float i = .2, a;
+          // Resolution for scaling and centering
+          vec2 r = iResolution.xy;
+          float denom = mix(r.y, min(r.x, r.y), uAdaptiveFit);
+          // Centered ratio-corrected coordinates
+          vec2 p = (F + F - r) / denom / .7,
+               // Diagonal vector for skewing
+               d = vec2(-1.0, 1.0),
+               // Blackhole center
+               b = p - i * d,
+               // Rotate and apply perspective
+               c = p * mat2(1.0, 1.0, d / (.1 + i / max(dot(b, b), 1e-6))),
+               // Rotate into spiraling coordinates
+               v = c * mat2(cos(.5 * log(a = max(dot(c, c), 1e-6)) + iTime * i + vec4(0.0, 33.0, 11.0, 0.0))) / i,
+               // Waves cumulative total for coloring
+               w = vec2(0.0);
+
+          // Loop through waves
+          for (; i++ < 9.0; w += 1.0 + sin(v))
+            // Distort coordinates
+            v += .7 * sin(v.yx * i + iTime) / i + .5;
+
+          // Accretion disk radius
+          i = length(sin(v / .3) * .4 + c * (3.0 + d));
+
+          // Red/blue gradient
+          O = 1.0 - exp(
+            -exp(c.x * vec4(.6, -.4, -1.0, 0.0))
+            // Wave coloring
+            / w.xyyx
+            // Accretion disk brightness
+            / (2.0 + i * i / 4.0 - i)
+            // Center darkness
+            / (.5 + 1.0 / a)
+            // Rim highlight
+            / (.03 + abs(length(p) - .7))
+          );
+          O.a = 1.0;
+        }
+
+        void main() {
+          mainImage(fragColor, gl_FragCoord.xy);
+        }
+      `;
+
+      // WebGL1 (GLSL ES 1.00) 降级版本，兼容旧款手机浏览器
+      const VS_100 = `
+        attribute vec2 aPos;
+        void main() {
+          gl_Position = vec4(aPos, 0.0, 1.0);
+        }
+      `;
+
+      const FS_100 = `
+        precision highp float;
+        uniform vec2 iResolution;
+        uniform float iTime;
+        uniform float uAdaptiveFit;
+
+        void mainImage(out vec4 O, vec2 F) {
+          float i = 0.2;
+          vec2 r = iResolution.xy;
+          float denom = mix(r.y, min(r.x, r.y), uAdaptiveFit);
+          vec2 p = (F + F - r) / denom / 0.7;
+          vec2 d = vec2(-1.0, 1.0);
+          vec2 b = p - i * d;
+          vec2 c = p * mat2(1.0, 1.0, d / (0.1 + i / max(dot(b, b), 1e-6)));
+          float a = max(dot(c, c), 1e-6);
+          vec4 ang = cos(0.5 * log(a) + iTime * i + vec4(0.0, 33.0, 11.0, 0.0));
+          vec2 v = c * mat2(ang.x, ang.y, ang.z, ang.w) / i;
+          vec2 w = vec2(0.0);
+
+          for (int k = 0; k < 9; k++) {
+            i += 1.0;
+            v += 0.7 * sin(v.yx * i + iTime) / i + 0.5;
+            w += 1.0 + sin(v);
+          }
+
+          i = length(sin(v / 0.3) * 0.4 + c * (3.0 + d));
+          O = 1.0 - exp(
+            -exp(c.x * vec4(0.6, -0.4, -1.0, 0.0))
+            / w.xyyx
+            / (2.0 + i * i / 4.0 - i)
+            / (0.5 + 1.0 / a)
+            / (0.03 + abs(length(p) - 0.7))
+          );
+          O.a = 1.0;
+        }
+
+        void main() {
+          vec4 col;
+          mainImage(col, gl_FragCoord.xy);
+          gl_FragColor = col;
+        }
+      `;
+
+      function showError(msg) {
+        errorDetail.textContent = msg;
+        errorBanner.classList.add('show');
+      }
+
+      function compileShader(gl, type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          const log = gl.getShaderInfoLog(shader) || 'Shader compile error';
+          gl.deleteShader(shader);
+          throw new Error(log);
+        }
+        return shader;
+      }
+
+      function createProgram(gl, vsSrc, fsSrc) {
+        const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
+        const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          const log = gl.getProgramInfoLog(prog) || 'Program link error';
+          gl.deleteProgram(prog);
+          throw new Error(log);
+        }
+        return prog;
+      }
+
+      const contextAttrs = {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: false,
+        powerPreference: 'high-performance'
+      };
+
+      let isWebGL2 = true;
+      let gl = canvas.getContext('webgl2', contextAttrs);
+      if (!gl) {
+        isWebGL2 = false;
+        gl = canvas.getContext('webgl', contextAttrs) || canvas.getContext('experimental-webgl', contextAttrs);
+      }
+
+      if (!gl) {
+        showError('当前设备浏览器不支持 WebGL，无法运行着色器屏保。');
+        return;
+      }
+
+      let program;
+      try {
+        program = createProgram(gl, isWebGL2 ? VS_300 : VS_100, isWebGL2 ? FS_300 : FS_100);
+      } catch (err) {
+        console.error(err);
+        showError('着色器编译失败：' + (err.message || err));
+        return;
+      }
+
+      gl.useProgram(program);
+
+      if (isWebGL2) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+      } else {
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(program, 'aPos');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      }
+
+      const uResolution = gl.getUniformLocation(program, 'iResolution');
+      const uTime = gl.getUniformLocation(program, 'iTime');
+      const uAdaptiveFit = gl.getUniformLocation(program, 'uAdaptiveFit');
+
+      // 运行状态
+      const SPEEDS = [0.5, 1.0, 1.8];
+      const SPEED_LABELS = ['速度 0.5×', '速度 1×', '速度 1.8×'];
+      const QUALITIES = [
+        { label: '省电画质', scale: 0.7 },
+        { label: '标准画质', scale: 1.0 },
+        { label: '高清画质', scale: 1.5 }
+      ];
+
+      let speedIdx = 1;
+      let qualityIdx = 1;
+      let playing = true;
+      let adaptiveFit = true;
+      let showClock = false;
+      let hudOpen = false;
+      let hudAutoHideTimer = null;
+      let wakeLock = null;
+      let wakeEnabled = false;
+
+      let simTime = 0;
+      let lastFrameTs = performance.now();
+      let fpsFrames = 0;
+      let fpsLastTs = performance.now();
+
+      function resize() {
+        const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+        const scale = QUALITIES[qualityIdx].scale;
+        const effectiveDpr = Math.max(0.5, Math.min(2, baseDpr * scale));
+        const w = Math.max(1, Math.floor(window.innerWidth * effectiveDpr));
+        const h = Math.max(1, Math.floor(window.innerHeight * effectiveDpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+          gl.viewport(0, 0, w, h);
+        }
+      }
+
+      function render(now) {
+        requestAnimationFrame(render);
+        const dt = Math.min(0.1, (now - lastFrameTs) / 1000);
+        lastFrameTs = now;
+
+        if (playing) {
+          simTime += dt * SPEEDS[speedIdx];
+        }
+
+        gl.uniform2f(uResolution, canvas.width, canvas.height);
+        gl.uniform1f(uTime, simTime);
+        gl.uniform1f(uAdaptiveFit, adaptiveFit ? 1.0 : 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        fpsFrames++;
+        if (now - fpsLastTs >= 600) {
+          const fps = Math.round((fpsFrames * 1000) / (now - fpsLastTs));
+          fpsBadge.textContent = `@XorDev · ${fps} FPS · ${isWebGL2 ? 'WebGL2' : 'WebGL1'}`;
+          fpsFrames = 0;
+          fpsLastTs = now;
+        }
+      }
+
+      function updateClock() {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+        clockTimeEl.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+        clockDateEl.textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
+      }
+
+      function scheduleHudHide() {
+        clearTimeout(hudAutoHideTimer);
+        if (!hudOpen) return;
+        hudAutoHideTimer = setTimeout(() => setHudOpen(false), 4500);
+      }
+
+      function setHudOpen(open) {
+        hudOpen = open;
+        hud.classList.toggle('open', open);
+        hud.setAttribute('aria-hidden', open ? 'false' : 'true');
+        if (open) {
+          introHint.classList.add('hidden');
+          scheduleHudHide();
+        } else {
+          clearTimeout(hudAutoHideTimer);
+        }
+      }
+
+      async function requestWakeLock() {
+        if (!('wakeLock' in navigator)) {
+          btnWake.textContent = '不支持常亮';
+          return;
+        }
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeEnabled = true;
+          btnWake.classList.add('active');
+          btnWake.textContent = '常亮中';
+          wakeLock.addEventListener('release', () => {
+            if (!wakeEnabled) {
+              btnWake.classList.remove('active');
+              btnWake.textContent = '常亮';
+            }
+          });
+        } catch {
+          wakeEnabled = false;
+          btnWake.classList.remove('active');
+          btnWake.textContent = '常亮';
+        }
+      }
+
+      async function releaseWakeLock() {
+        wakeEnabled = false;
+        if (wakeLock) {
+          try { await wakeLock.release(); } catch {}
+          wakeLock = null;
+        }
+        btnWake.classList.remove('active');
+        btnWake.textContent = '常亮';
+      }
+
+      function isFullscreen() {
+        return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      }
+
+      function updateFullscreenBtn() {
+        const active = isFullscreen();
+        btnFullscreen.classList.toggle('active', active);
+        btnFullscreen.textContent = active ? '退出全屏' : '全屏';
+      }
+
+      async function toggleFullscreen() {
+        const el = document.documentElement;
+        try {
+          if (!isFullscreen()) {
+            if (el.requestFullscreen) {
+              await el.requestFullscreen();
+            } else if (el.webkitRequestFullscreen) {
+              el.webkitRequestFullscreen();
+            } else {
+              introHint.textContent = 'iOS Safari 请点分享 → 添加到主屏幕体验真全屏';
+              introHint.classList.remove('hidden');
+              setTimeout(() => introHint.classList.add('hidden'), 3200);
+            }
+          } else {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+          }
+        } catch {}
+        updateFullscreenBtn();
+      }
+
+      // 首次进入自动尝试进入全屏（部分桌面/Android 浏览器允许）与常亮，若被拦截则静默保持 100dvh 满屏
+      async function tryAutoFullscreenAndWake() {
+        if ('wakeLock' in navigator) {
+          requestWakeLock();
+        }
+        try {
+          const el = document.documentElement;
+          if (!isFullscreen() && el.requestFullscreen) {
+            await el.requestFullscreen();
+            updateFullscreenBtn();
+          }
+        } catch {
+          // 移动端通常要求用户手势才能进入 Fullscreen API，已默认使用 100dvh 满屏展示
+        }
+      }
+
+      // 轻触画布切换 HUD 显示/隐藏
+      canvas.addEventListener('click', () => {
+        setHudOpen(!hudOpen);
+      });
+
+      btnPlay.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playing = !playing;
+        btnPlay.textContent = playing ? '暂停' : '继续';
+        btnPlay.classList.toggle('active', !playing);
+        scheduleHudHide();
+      });
+
+      btnSpeed.addEventListener('click', (e) => {
+        e.stopPropagation();
+        speedIdx = (speedIdx + 1) % SPEEDS.length;
+        btnSpeed.textContent = SPEED_LABELS[speedIdx];
+        scheduleHudHide();
+      });
+
+      btnQuality.addEventListener('click', (e) => {
+        e.stopPropagation();
+        qualityIdx = (qualityIdx + 1) % QUALITIES.length;
+        btnQuality.textContent = QUALITIES[qualityIdx].label;
+        resize();
+        scheduleHudHide();
+      });
+
+      btnFit.addEventListener('click', (e) => {
+        e.stopPropagation();
+        adaptiveFit = !adaptiveFit;
+        btnFit.textContent = adaptiveFit ? '自适应画幅' : '原始比例';
+        scheduleHudHide();
+      });
+
+      btnClock.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showClock = !showClock;
+        clockOverlay.classList.toggle('visible', showClock);
+        btnClock.classList.toggle('active', showClock);
+        scheduleHudHide();
+      });
+
+      btnWake.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (wakeEnabled) releaseWakeLock();
+        else requestWakeLock();
+        scheduleHudHide();
+      });
+
+      btnFullscreen.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFullscreen();
+        scheduleHudHide();
+      });
+
+      btnHide.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setHudOpen(false);
+      });
+
+      document.addEventListener('fullscreenchange', updateFullscreenBtn);
+      document.addEventListener('webkitfullscreenchange', updateFullscreenBtn);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && wakeEnabled) {
+          requestWakeLock();
+        }
+      });
+
+      window.addEventListener('resize', resize);
+      window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+      resize();
+      updateClock();
+      setInterval(updateClock, 10000);
+      tryAutoFullscreenAndWake();
+
+      // 2.8 秒后淡出底部轻提示，进入纯净全屏屏保
+      setTimeout(() => {
+        introHint.classList.add('hidden');
+      }, 2800);
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>

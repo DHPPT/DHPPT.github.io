@@ -78,6 +78,41 @@ const APPS = [
       '支持随时暂停/继续动画与一键重置镜头视角',
       '左上角一键返回私人应用商店'
     ]
+  },
+  {
+    id: 'screensaver',
+    name: '屏保测试',
+    subtitle: 'Singularity 黑洞程序化着色器',
+    eyebrow: '图形实验 · GLSL SHADER',
+    heroTitle: 'Singularity\n黑洞程序化屏保',
+    heroBgClass: 'hero-bg-screensaver',
+    iconClass: 'icon-screensaver',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4.5" fill="rgba(0,0,0,0.65)"></circle>
+        <ellipse cx="12" cy="12" rx="10" ry="3.8" transform="rotate(-22 12 12)"></ellipse>
+      </svg>
+    `,
+    heroArtHtml: `
+      <div class="art-blackhole">
+        <div class="bh-halo"></div>
+        <div class="bh-disk"></div>
+        <div class="bh-core"></div>
+      </div>
+    `,
+    category: '屏保',
+    version: 'v1.0',
+    runtime: 'WebGL2 GLSL',
+    platform: '全屏 / 常亮',
+    tags: ['Shader', '黑洞', '全屏屏保'],
+    url: './apps/screensaver/index.html',
+    description: '默认全屏沉浸运行的程序化着色器屏保，实时渲染 @XorDev 的经典 Singularity 旋转黑洞吸积盘效果。默认隐藏全部 UI，轻触屏幕可呼出控制栏。',
+    features: [
+      '默认进入全屏纯净模式，无 UI 遮挡，支持屏幕常亮（Wake Lock）',
+      '实时 GPU 渲染 Singularity 黑洞吸积盘，自动兼容 WebGL2 / WebGL1',
+      '竖屏手机自动适配完整画幅，不裁切黑洞光环（可切回原始比例）',
+      '轻触屏幕可调节速度、省电/高清画质、暂停、全屏与极简屏保时钟'
+    ]
   }
 ];
 
