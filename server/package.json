@@ -1,0 +1,14 @@
+{
+  "name": "dihong-hub-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private cloud backend for photo album, WebP thumbnails, and 3D game rooms",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "sharp": "^0.33.5",
+    "ws": "^8.18.0"
+  }
+}

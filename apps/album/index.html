@@ -20,19 +20,58 @@
         <div class="nav-title">图片浏览器</div>
         <div id="nav-stats" class="nav-sub">0 张照片</div>
       </div>
-      <button id="clear-btn" class="nav-action hidden" type="button">清空</button>
+      <button id="nav-right-btn" class="nav-action hidden" type="button">清空</button>
     </header>
+
+    <!-- 本地 / 云端模式切换栏 -->
+    <section class="mode-bar">
+      <div class="mode-switch">
+        <button class="mode-btn active" type="button" data-source="local">本地相册</button>
+        <button class="mode-btn" type="button" data-source="cloud">云端相册</button>
+      </div>
+      <button id="btn-cloud-settings" class="cloud-cfg-btn hidden" type="button">设置</button>
+    </section>
 
     <!-- 隐藏原生文件选择器 -->
     <input id="input-album" type="file" accept="image/*" multiple hidden>
     <input id="input-camera" type="file" accept="image/*" capture="environment" hidden>
     <input id="input-folder" type="file" accept="image/*" webkitdirectory multiple hidden>
 
-    <!-- 导入操作区 -->
-    <section class="import-bar">
+    <!-- 导入/上传操作区 -->
+    <section id="import-bar" class="import-bar">
       <button id="btn-album" class="btn-primary" type="button">从手机相册选择图片</button>
       <button id="btn-camera" class="btn-secondary" type="button">拍照</button>
       <button id="btn-folder" class="btn-secondary" type="button">文件夹</button>
+    </section>
+
+    <!-- 上传进度条 -->
+    <section id="upload-progress" class="upload-progress hidden">
+      <div class="progress-head">
+        <span id="upload-status-text">正在上传到云端...</span>
+        <span id="upload-pct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div id="upload-bar" class="progress-fill"></div>
+      </div>
+    </section>
+
+    <!-- 云端未登录卡片 -->
+    <section id="cloud-login-card" class="cloud-card hidden">
+      <div class="empty-badge cloud-badge">☁️</div>
+      <h2 class="empty-title">连接你的私人云相册</h2>
+      <p class="empty-desc">照片保存在你的阿里云轻量服务器硬盘，自动生成 WebP 缩略图，200M 峰值国内极速访问。</p>
+      <form id="cloud-login-form" class="cloud-form">
+        <label class="form-label">
+          <span>服务器地址</span>
+          <input id="cloud-url-input" class="form-input" type="url" placeholder="例如 https://photo.dihong.wang" required>
+        </label>
+        <label class="form-label">
+          <span>访问口令</span>
+          <input id="cloud-pass-input" class="form-input" type="password" placeholder="输入你设置的云相册口令" required>
+        </label>
+        <div id="cloud-login-error" class="form-error hidden"></div>
+        <button id="btn-cloud-connect" class="btn-primary full-width" type="submit">连接并解锁云相册</button>
+      </form>
     </section>
 
     <!-- 筛选、排序与视图工具栏 -->
@@ -60,9 +99,9 @@
           <path d="M21 15l-4.5-4.5a2 2 0 0 0-2.8 0L6 18"></path>
         </svg>
       </div>
-      <h2 class="empty-title">还没有导入照片</h2>
-      <p class="empty-desc">点击上方「从手机相册选择图片」，可一次多选手机照片进行高速本地预览、双指缩放与幻灯片播放。</p>
-      <div class="empty-privacy">所有图片仅在你的手机浏览器本地读取，绝不上传至任何服务器。</div>
+      <h2 id="empty-title" class="empty-title">还没有导入照片</h2>
+      <p id="empty-desc" class="empty-desc">点击上方「从手机相册选择图片」，可一次多选手机照片进行高速本地预览、双指缩放与幻灯片播放。</p>
+      <div id="empty-privacy" class="empty-privacy">所有图片仅在你的手机浏览器本地读取，绝不上传至任何服务器。</div>
     </section>
 
     <!-- 收藏为空状态 -->
@@ -99,7 +138,7 @@
       <div class="info-line"><span>文件名</span><strong id="info-name">-</strong></div>
       <div class="info-line"><span>分辨率</span><strong id="info-dim">-</strong></div>
       <div class="info-line"><span>大小 / 格式</span><strong id="info-size">-</strong></div>
-      <div class="info-line"><span>修改时间</span><strong id="info-date">-</strong></div>
+      <div class="info-line"><span>时间</span><strong id="info-date">-</strong></div>
     </div>
 
     <div class="lb-footer">
@@ -121,7 +160,7 @@
       </button>
       <button id="lb-delete" class="lb-tool danger" type="button">
         <span class="lb-tool-icon">✕</span>
-        <span>移出</span>
+        <span id="lb-delete-label">移出</span>
       </button>
     </div>
   </div>
