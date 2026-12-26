@@ -3,6 +3,8 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import readline from 'node:readline/promises';
+import { stdin as input, stdout as output } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
@@ -31,16 +33,35 @@ function loadConfig() {
 }
 
 const config = loadConfig();
-if (!config.serverWsUrl || !config.secret || !config.photoDir) {
-  console.error('缺少配置！请先复制 config.example.json 为 config.local.json 并填写 serverWsUrl、secret 和 photoDir。');
+if (!config.serverWsUrl || !config.secret) {
+  console.error('缺少 serverWsUrl 或 secret！请检查 config.local.json。');
   process.exit(1);
 }
 
-const ROOT_DIR = path.resolve(config.photoDir);
-if (!fs.existsSync(ROOT_DIR)) {
-  console.error(`找不到指定的照片目录：${ROOT_DIR}`);
-  process.exit(1);
+if (!config.photoDir || !fs.existsSync(path.resolve(config.photoDir))) {
+  const rl = readline.createInterface({ input, output });
+  try {
+    console.log('\n首次启动，请设置要共享给手机浏览的照片文件夹（只读，不会修改原图）：');
+    const answer = await rl.question('可直接把文件夹拖进此窗口，或粘贴路径后按回车: ');
+    const cleaned = answer.trim().replace(/^["']|["']$/g, '');
+    if (!cleaned || !fs.existsSync(path.resolve(cleaned))) {
+      console.error(`找不到文件夹：${cleaned}`);
+      process.exit(1);
+    }
+    config.photoDir = path.resolve(cleaned);
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify({
+      serverWsUrl: config.serverWsUrl,
+      secret: config.secret,
+      photoDir: config.photoDir,
+      pcName: config.pcName
+    }, null, 2), 'utf8');
+    console.log(`已保存配置到 ${CONFIG_PATH}\n`);
+  } finally {
+    rl.close();
+  }
 }
+
+const ROOT_DIR = path.resolve(config.photoDir);
 
 const IMG_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif', '.heic', '.heif']);
 const MIME_MAP = {
