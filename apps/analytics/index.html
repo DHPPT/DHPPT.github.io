@@ -56,6 +56,15 @@
         </div>
       </section>
 
+      <!-- 已通过口令认证的私密访问 IP（安全审计） -->
+      <section class="card auth-audit-card">
+        <div class="card-head">
+          <h2 class="card-title">🔐 口令已认证 IP</h2>
+          <span id="auth-ip-note" class="card-note">0 个 IP · 错误尝试 0 次</span>
+        </div>
+        <div id="auth-ips-list" class="records-list"></div>
+      </section>
+
       <!-- 近 7 天访问趋势 -->
       <section class="card">
         <div class="card-head">

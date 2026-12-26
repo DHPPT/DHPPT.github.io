@@ -204,6 +204,10 @@ a {
   border: 0.5px solid var(--separator);
 }
 
+.auth-audit-card {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
 .card-head {
   display: flex;
   justify-content: space-between;

@@ -73,6 +73,42 @@ function renderSummary(s) {
   els.kpiBlocked.textContent = `忽略 404 扫描 ${s.allTime.blocked404}`;
   els.navSub.textContent = `今日 ${s.today.pv} 次 · 累计 ${s.allTime.uniqueIps} IP`;
 
+  // 口令已认证 IP 安全审计卡片
+  const authList = s.authorizedIps || [];
+  const failedLogins = s.allTime.failedLogins || 0;
+  els.authIpNote.textContent = `${authList.length} 个 IP · 错误口令 ${failedLogins} 次`;
+  if (authList.length === 0) {
+    els.authIpsList.innerHTML = '<div class="empty-tip">暂无已认证 IP 记录</div>';
+  } else {
+    els.authIpsList.innerHTML = authList.map((item) => {
+      const geo = item.geo || {};
+      const isMe = item.ip === s.yourIp;
+      const geoText = [geo.location, geo.isp].filter(Boolean).join(' · ');
+      const tagHtml = isMe
+        ? '<span class="dev-tag me">我</span>'
+        : geo.tag
+          ? `<span class="dev-tag ${geo.isCloud || geo.tag === '阿里云' ? 'bot' : ''}">${escapeHtml(geo.tag)}</span>`
+          : '';
+      return `
+      <div class="rec-row">
+        <div class="rec-left">
+          <div class="rec-main">
+            <span class="rec-ip">${escapeHtml(item.ip)}</span>
+            <span class="dev-tag ${item.isBot ? 'bot' : ''}">${escapeHtml(item.device)}</span>
+            ${tagHtml}
+          </div>
+          ${geoText ? `<div class="rec-geo">📍 ${escapeHtml(geoText)}</div>` : ''}
+          <div class="rec-sub">口令登录 ${item.loginCount} 次 · 私密访问 ${item.accessCount} 次 · 最近：${escapeHtml(item.lastApp)}</div>
+        </div>
+        <div class="rec-right">
+          <div class="rec-count">${item.loginCount > 0 ? '已输口令' : '有效令牌'}</div>
+          <div class="rec-time">最近 ${formatTime(item.lastAuth)}</div>
+        </div>
+      </div>
+    `;
+    }).join('');
+  }
+
   // 7 天柱状图
   const maxPv = Math.max(1, ...s.last7Days.map((d) => d.pv));
   els.chart7d.innerHTML = s.last7Days.map((d) => {
@@ -218,6 +254,8 @@ async function init() {
   els.kpiStorage = document.getElementById('kpi-storage');
   els.kpiAllPv = document.getElementById('kpi-all-pv');
   els.kpiBlocked = document.getElementById('kpi-blocked');
+  els.authIpNote = document.getElementById('auth-ip-note');
+  els.authIpsList = document.getElementById('auth-ips-list');
   els.chart7d = document.getElementById('chart-7d');
   els.topPages = document.getElementById('top-pages');
   els.yourIpChip = document.getElementById('your-ip-chip');

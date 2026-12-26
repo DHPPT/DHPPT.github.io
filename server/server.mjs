@@ -677,9 +677,10 @@ const PAGE_LABELS = {
 
 function createEmptyAnalytics() {
   return {
-    totals: { pv: 0, blocked404: 0 },
+    totals: { pv: 0, blocked404: 0, failedLogins: 0 },
     daily: {},
     ipProfiles: {},
+    authorizedIps: {},
     recent: [],
     ignoredIps: []
   };
@@ -691,9 +692,14 @@ try {
   const parsed = JSON.parse(raw);
   if (parsed && typeof parsed === 'object') {
     analytics = {
-      totals: { pv: Number(parsed.totals?.pv) || 0, blocked404: Number(parsed.totals?.blocked404) || 0 },
+      totals: {
+        pv: Number(parsed.totals?.pv) || 0,
+        blocked404: Number(parsed.totals?.blocked404) || 0,
+        failedLogins: Number(parsed.totals?.failedLogins) || 0
+      },
       daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
       ipProfiles: parsed.ipProfiles && typeof parsed.ipProfiles === 'object' ? parsed.ipProfiles : {},
+      authorizedIps: parsed.authorizedIps && typeof parsed.authorizedIps === 'object' ? parsed.authorizedIps : {},
       recent: Array.isArray(parsed.recent) ? parsed.recent.slice(0, MAX_ANALYTICS_RECENT) : [],
       ignoredIps: Array.isArray(parsed.ignoredIps) ? parsed.ignoredIps : []
     };
@@ -799,6 +805,71 @@ function pruneAnalyticsLimits() {
     for (let i = 0; i < dayKeys.length - 365; i++) {
       delete analytics.daily[dayKeys[i]];
     }
+  }
+  const authKeys = Object.keys(analytics.authorizedIps || {});
+  if (authKeys.length > 500) {
+    authKeys.sort((a, b) => (analytics.authorizedIps[a].lastAuth || 0) - (analytics.authorizedIps[b].lastAuth || 0));
+    const removeCount = authKeys.length - 400;
+    for (let i = 0; i < removeCount; i++) {
+      delete analytics.authorizedIps[authKeys[i]];
+    }
+  }
+}
+
+const authAccessThrottle = new Map();
+
+function recordAuthorizedIp(req, method, appLabel) {
+  const ip = getClientIp(req);
+  if (!ip || ip === '127.0.0.1' || ip === '::1') return;
+
+  const now = Date.now();
+  const { device, isBot } = classifyDevice(req.headers['user-agent']);
+  if (!analytics.authorizedIps || typeof analytics.authorizedIps !== 'object') {
+    analytics.authorizedIps = {};
+  }
+
+  let rec = analytics.authorizedIps[ip];
+  if (!rec) {
+    rec = {
+      ip,
+      firstAuth: now,
+      lastAuth: now,
+      loginCount: 0,
+      accessCount: 0,
+      device,
+      isBot,
+      lastMethod: method === 'login' ? '口令登录' : '令牌访问',
+      lastApp: appLabel || '私密空间',
+      apps: {}
+    };
+    analytics.authorizedIps[ip] = rec;
+  }
+
+  rec.lastAuth = now;
+  rec.device = device;
+  rec.isBot = isBot;
+  if (appLabel) rec.lastApp = appLabel;
+
+  if (method === 'login') {
+    rec.loginCount = (rec.loginCount || 0) + 1;
+    rec.lastMethod = '口令登录';
+    rec.apps[appLabel || '口令解锁'] = (rec.apps[appLabel || '口令解锁'] || 0) + 1;
+    pruneAnalyticsLimits();
+    analyticsDirty = true;
+    flushAnalyticsNow();
+    return;
+  }
+
+  // Token 令牌访问按 30 秒去重节流，避免一次加载 60 张缩略图计数暴涨
+  const throttleKey = `${ip}|${appLabel}`;
+  const prevAt = authAccessThrottle.get(throttleKey) || 0;
+  if (now - prevAt >= 30000 || rec.accessCount === 0) {
+    authAccessThrottle.set(throttleKey, now);
+    rec.accessCount = (rec.accessCount || 0) + 1;
+    if (appLabel) rec.apps[appLabel] = (rec.apps[appLabel] || 0) + 1;
+    if (!rec.lastMethod) rec.lastMethod = '令牌访问';
+    pruneAnalyticsLimits();
+    scheduleAnalyticsFlush();
   }
 }
 
@@ -1296,9 +1367,12 @@ const server = http.createServer(async (req, res) => {
       let body = {};
       try { body = JSON.parse(raw.toString('utf8')); } catch {}
       if (!timingSafeEqualStr(body.password || '', HUB_PASSWORD)) {
+        analytics.totals.failedLogins = (analytics.totals.failedLogins || 0) + 1;
+        scheduleAnalyticsFlush();
         return sendJson(res, 401, { error: '访问口令错误' });
       }
       loginAttempts.delete(ip);
+      recordAuthorizedIp(req, 'login', '口令解锁');
       return sendJson(res, 200, {
         ok: true,
         token: issueToken(),
@@ -1312,6 +1386,7 @@ const server = http.createServer(async (req, res) => {
       if (!verifyToken(token)) {
         return sendJson(res, 401, { error: '未登录或口令已失效，请重新验证' });
       }
+      recordAuthorizedIp(req, 'token', '云端相册');
 
       // 获取列表
       if (pathname === '/api/album/list' && req.method === 'GET') {
@@ -1462,6 +1537,7 @@ const server = http.createServer(async (req, res) => {
       if (!verifyToken(token)) {
         return sendJson(res, 401, { ok: false, error: '未登录或口令已失效' });
       }
+      recordAuthorizedIp(req, 'token', '私密空间');
       return sendJson(res, 200, { ok: true });
     }
 
@@ -1471,6 +1547,7 @@ const server = http.createServer(async (req, res) => {
       if (!verifyToken(token)) {
         return sendJson(res, 401, { error: '未登录或口令已失效' });
       }
+      recordAuthorizedIp(req, 'token', '访问统计');
 
       if (pathname === '/api/analytics/summary' && req.method === 'GET') {
         const now = Date.now();
@@ -1520,15 +1597,32 @@ const server = http.createServer(async (req, res) => {
           .slice(0, 120);
 
         const recentRaw = analytics.recent.slice(0, 120);
+        const authIpsRaw = Object.values(analytics.authorizedIps || {})
+          .map((a) => ({
+            ip: a.ip,
+            firstAuth: a.firstAuth,
+            lastAuth: a.lastAuth,
+            loginCount: a.loginCount || 0,
+            accessCount: a.accessCount || 0,
+            device: a.device || 'Other',
+            isBot: Boolean(a.isBot),
+            lastMethod: a.lastMethod || '令牌访问',
+            lastApp: a.lastApp || '私密空间'
+          }))
+          .sort((a, b) => (b.lastAuth || 0) - (a.lastAuth || 0))
+          .slice(0, 120);
+
         const myIp = getClientIp(req);
         const geoMap = await resolveIpGeos([
           myIp,
           ...topIpsRaw.map((x) => x.ip),
-          ...recentRaw.map((x) => x.ip)
+          ...recentRaw.map((x) => x.ip),
+          ...authIpsRaw.map((x) => x.ip)
         ]);
 
         const topIps = topIpsRaw.map((x) => ({ ...x, geo: geoMap[x.ip] || null }));
         const recent = recentRaw.map((x) => ({ ...x, geo: geoMap[x.ip] || null }));
+        const authorizedIps = authIpsRaw.map((x) => ({ ...x, geo: geoMap[x.ip] || null }));
 
         let storageBytes = 0;
         try {
@@ -1554,10 +1648,13 @@ const server = http.createServer(async (req, res) => {
             pv: analytics.totals.pv || 0,
             uniqueIps: Object.keys(analytics.ipProfiles).length,
             uniqueVisitors: allVisitors.size,
-            blocked404: analytics.totals.blocked404 || 0
+            blocked404: analytics.totals.blocked404 || 0,
+            authorizedIpCount: Object.keys(analytics.authorizedIps || {}).length,
+            failedLogins: analytics.totals.failedLogins || 0
           },
           last7Days,
           topPages,
+          authorizedIps,
           topIps,
           recent
         });
@@ -1599,6 +1696,7 @@ const server = http.createServer(async (req, res) => {
       if (!verifyToken(token)) {
         return sendJson(res, 401, { error: '未登录或口令已失效' });
       }
+      recordAuthorizedIp(req, 'token', '文件管理');
       const disk = await getDiskStats();
       const totalMem = os.totalmem();
       const freeMem = os.freemem();
@@ -1624,6 +1722,7 @@ const server = http.createServer(async (req, res) => {
       if (!verifyToken(token)) {
         return sendJson(res, 401, { error: '未登录或口令已失效' });
       }
+      recordAuthorizedIp(req, 'token', '文件管理');
 
       if (pathname === '/api/files/list' && req.method === 'GET') {
         const scopeKey = urlObj.searchParams.get('scope') || 'data';
@@ -1779,6 +1878,7 @@ const server = http.createServer(async (req, res) => {
       if (!verifyToken(token)) {
         return sendJson(res, 401, { error: '未登录或口令已失效' });
       }
+      recordAuthorizedIp(req, 'token', '电脑相册');
 
       if (pathname === '/api/pc-album/status' && req.method === 'GET') {
         return sendJson(res, 200, {
