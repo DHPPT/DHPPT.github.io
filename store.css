@@ -236,6 +236,13 @@ button {
     linear-gradient(145deg, #1c1917 0%, #292524 50%, #78350f 100%);
 }
 
+.hero-bg-opensource {
+  background:
+    radial-gradient(circle at 82% 20%, rgba(56, 189, 248, 0.34) 0%, transparent 45%),
+    radial-gradient(circle at 18% 82%, rgba(168, 85, 247, 0.32) 0%, transparent 48%),
+    linear-gradient(145deg, #0f172a 0%, #1e1b4b 54%, #0c4a6e 100%);
+}
+
 .hero-top {
   padding: 20px 20px 0;
   position: relative;
@@ -481,6 +488,31 @@ button {
   box-shadow: 0 12px 26px rgba(0, 0, 0, 0.3);
 }
 
+.art-os-cards {
+  width: 182px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.art-os-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.52);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 11px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.art-os-star {
+  color: #fbbf24;
+  font-size: 11px;
+}
+
 .hero-footer {
   display: flex;
   align-items: center;
@@ -574,6 +606,10 @@ button {
 
 .icon-analytics {
   background: linear-gradient(145deg, #10b981 0%, #2563eb 100%);
+}
+
+.icon-opensource {
+  background: linear-gradient(145deg, #2563eb 0%, #7c3aed 100%);
 }
 
 .open-pill {

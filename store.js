@@ -237,6 +237,40 @@ const APPS = [
       '多方案高清效果图沉浸式浏览、实景前后对比与日夜光影切换',
       '支持沉淀个人灵感方案库，方便后续深化设计与沟通落地'
     ]
+  },
+  {
+    id: 'opensource',
+    name: '开源发现',
+    subtitle: 'HelloGitHub / OpenGithubs / DiscoverHub / 热榜聚合',
+    eyebrow: '开源精选 · 每日更新',
+    heroTitle: '一站刷遍全网\nGitHub 爆款项目',
+    heroBgClass: 'hero-bg-opensource',
+    iconClass: 'icon-opensource',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+      </svg>
+    `,
+    heroArtHtml: `
+      <div class="art-os-cards">
+        <div class="art-os-row"><span>HelloGitHub 精选</span><span class="art-os-star">🔥 中文</span></div>
+        <div class="art-os-row"><span>OpenGithubs 日/月榜</span><span class="art-os-star">🔺 涨星</span></div>
+        <div class="art-os-row"><span>GitHub Trending</span><span class="art-os-star">⭐ 实时</span></div>
+      </div>
+    `,
+    category: '发现',
+    version: 'v1.0',
+    runtime: '4 源聚合 · 缓存',
+    platform: '手机极速刷榜',
+    tags: ['GitHub', '开源榜单', '收藏夹'],
+    url: './apps/opensource/index.html',
+    description: '把 HelloGitHub、OpenGithubs、DiscoverHub 与 GitHub 官方 Trending 四个爆款开源项目榜单聚合到同一个手机页面，经阿里云 30 分钟高速缓存加速，免翻墙流畅刷榜并支持本地收藏。',
+    features: [
+      '聚合 HelloGitHub、OpenGithubs 日/月榜、DiscoverHub 周刊与 GitHub 官方热榜',
+      '阿里云服务端 30 分钟智能缓存，手机刷榜毫秒级响应',
+      '支持关键词即时筛选、分页翻看与一键收藏心仪项目',
+      '底部提供 4 大原站快捷入口，随时一键直达 GitHub 仓库'
+    ]
   }
 ];
 

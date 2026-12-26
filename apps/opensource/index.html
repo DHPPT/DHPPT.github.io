@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f2f2f7">
+  <title>开源发现 · 私人应用商店</title>
+  <link rel="stylesheet" href="opensource.css">
+</head>
+<body>
+  <div class="os-app">
+    <header class="nav-bar">
+      <a class="back-btn" href="../../index.html">
+        <span class="back-chevron">‹</span>
+        <span>商店</span>
+      </a>
+      <div class="nav-center">
+        <div class="nav-title">开源发现</div>
+        <div id="nav-sub" class="nav-sub">GitHub 热门项目聚合</div>
+      </div>
+      <button id="btn-refresh" class="nav-action" type="button">刷新</button>
+    </header>
+
+    <!-- 4 大数据源切换 + 收藏夹 -->
+    <section class="tabs-wrap">
+      <div id="source-tabs" class="source-tabs">
+        <button class="src-tab active" type="button" data-source="hellogithub">HelloGitHub</button>
+        <button class="src-tab" type="button" data-source="opengithubs">OpenGithubs</button>
+        <button class="src-tab" type="button" data-source="discoverhub">DiscoverHub</button>
+        <button class="src-tab" type="button" data-source="trending">GitHub 热榜</button>
+        <button class="src-tab" type="button" data-source="saved">收藏 (<span id="saved-count">0</span>)</button>
+      </div>
+    </section>
+
+    <!-- 子榜单切换 + 原站外链 + 站内过滤 -->
+    <section class="control-bar">
+      <div id="sub-pills" class="sub-pills"></div>
+      <a id="orig-site-link" class="orig-link" href="https://hellogithub.com" target="_blank" rel="noopener">原站 ↗</a>
+    </section>
+
+    <section class="search-wrap">
+      <div class="search-box">
+        <span class="search-icon">⌕</span>
+        <input id="filter-input" class="search-input" type="search" placeholder="筛选项目名、语言或关键词..." autocomplete="off">
+        <button id="filter-clear" class="search-clear hidden" type="button">✕</button>
+      </div>
+    </section>
+
+    <!-- 项目卡片列表 -->
+    <main id="repo-list" class="repo-list"></main>
+
+    <!-- 分页加载更多 -->
+    <div id="load-more-wrap" class="load-more-wrap hidden">
+      <button id="btn-load-more" class="load-more-btn" type="button">加载下一页项目</button>
+    </div>
+
+    <!-- 4 大原站快捷导航 -->
+    <footer class="quick-sites">
+      <div class="quick-title">收录的 4 个源站直达</div>
+      <div class="quick-grid">
+        <a class="site-chip" href="https://hellogithub.com" target="_blank" rel="noopener">HelloGitHub ↗</a>
+        <a class="site-chip" href="https://open.itc.cn" target="_blank" rel="noopener">OpenGithubs ↗</a>
+        <a class="site-chip" href="https://discoverhub.cn/trend/github/rank" target="_blank" rel="noopener">DiscoverHub ↗</a>
+        <a class="site-chip" href="https://github.com/trending" target="_blank" rel="noopener">GitHub Trending ↗</a>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="opensource.js"></script>
+</body>
+</html>
