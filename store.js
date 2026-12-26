@@ -288,6 +288,32 @@ const PRIVATE_APPS = [
       '手机端批量上传原图、云端收藏与删除实时同步',
       '照片保存在独立隔离数据目录，未登录外人完全无法访问'
     ]
+  },
+  {
+    id: 'analytics',
+    name: '访问统计',
+    subtitle: '独立访客、IP 次数与访问时间记录',
+    iconClass: 'icon-analytics',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="6" y1="20" x2="6" y2="14"></line>
+        <line x1="12" y1="20" x2="12" y2="8"></line>
+        <line x1="18" y1="20" x2="18" y2="4"></line>
+      </svg>
+    `,
+    category: '私密',
+    version: 'v1.0',
+    runtime: '极轻量 · <1MB',
+    platform: '私密分析',
+    tags: ['访问统计', 'IP记录', '趋势图'],
+    url: './apps/analytics/index.html',
+    description: '超轻量内置商店访问分析工具，仅统计真实页面打开，自动过滤静态资源与恶意 404 扫描。支持查看每日趋势、热门应用、每个 IP 的访问次数与精确时间轴。',
+    features: [
+      '统计今日/累计访问次数（PV）、独立人数（UV）与独立 IP 数',
+      '记录每个 IP 的累计次数、首次与最近访问时间及设备类型',
+      '内存计数 + 30 秒节流落盘 + 硬上限封顶，全年占硬盘不足 1 MB',
+      '支持一键排除自己当前 IP、自动过滤 404 扫描噪音'
+    ]
   }
 ];
 

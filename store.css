@@ -572,6 +572,10 @@ button {
   background: linear-gradient(145deg, #d97706 0%, #44403c 100%);
 }
 
+.icon-analytics {
+  background: linear-gradient(145deg, #10b981 0%, #2563eb 100%);
+}
+
 .open-pill {
   flex-shrink: 0;
   min-width: 72px;

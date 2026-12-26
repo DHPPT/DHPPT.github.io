@@ -25,7 +25,10 @@ const PC_THUMBS_DIR = path.join(DATA_DIR, 'pc-thumbs');
 const FILES_DIR = path.join(DATA_DIR, 'files');
 const TRANSFER_DIR = path.join(DATA_DIR, 'public-transfer');
 const TRANSFER_META_FILE = path.join(TRANSFER_DIR, '.transfer-meta.json');
+const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
 const MAX_TRANSFER_TOTAL_BYTES = 1024 * 1024 * 1024; // 严格 1 GB 总上限
+const MAX_ANALYTICS_IPS = 2000;
+const MAX_ANALYTICS_RECENT = 500;
 const META_FILE = path.join(DATA_DIR, 'meta.json');
 const PC_BRIDGE_SECRET = process.env.PC_BRIDGE_SECRET || '';
 
@@ -75,6 +78,214 @@ function getTransferUsedBytes() {
 }
 
 const SAFE_INLINE_IMG_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif']);
+
+// ===================== 极轻量访客与 IP 统计引擎（内存计数 + 30秒节流落盘） =====================
+const PAGE_LABELS = {
+  '/': '商店主页',
+  '/apps/album/': '图片浏览器',
+  '/apps/snake3d/': '地面贪吃蛇 3D',
+  '/apps/screensaver/': '屏保测试',
+  '/apps/character/': '人物测试场景',
+  '/apps/transfer/': '文件中转站',
+  '/apps/arch-design/': '建筑设计'
+};
+
+function createEmptyAnalytics() {
+  return {
+    totals: { pv: 0, blocked404: 0 },
+    daily: {},
+    ipProfiles: {},
+    recent: [],
+    ignoredIps: []
+  };
+}
+
+let analytics = createEmptyAnalytics();
+try {
+  const raw = await fsp.readFile(ANALYTICS_FILE, 'utf8');
+  const parsed = JSON.parse(raw);
+  if (parsed && typeof parsed === 'object') {
+    analytics = {
+      totals: { pv: Number(parsed.totals?.pv) || 0, blocked404: Number(parsed.totals?.blocked404) || 0 },
+      daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
+      ipProfiles: parsed.ipProfiles && typeof parsed.ipProfiles === 'object' ? parsed.ipProfiles : {},
+      recent: Array.isArray(parsed.recent) ? parsed.recent.slice(0, MAX_ANALYTICS_RECENT) : [],
+      ignoredIps: Array.isArray(parsed.ignoredIps) ? parsed.ignoredIps : []
+    };
+  }
+} catch {
+  analytics = createEmptyAnalytics();
+}
+
+let analyticsDirty = false;
+let analyticsFlushTimer = null;
+let analyticsWriteChain = Promise.resolve();
+
+function flushAnalyticsNow() {
+  if (!analyticsDirty) return analyticsWriteChain;
+  analyticsDirty = false;
+  if (analyticsFlushTimer) {
+    clearTimeout(analyticsFlushTimer);
+    analyticsFlushTimer = null;
+  }
+  const snapshot = JSON.stringify(analytics);
+  analyticsWriteChain = analyticsWriteChain.then(async () => {
+    const tmp = `${ANALYTICS_FILE}.tmp`;
+    await fsp.writeFile(tmp, snapshot, 'utf8');
+    await fsp.rename(tmp, ANALYTICS_FILE);
+  }).catch((err) => console.error('Persist analytics failed:', err));
+  return analyticsWriteChain;
+}
+
+function scheduleAnalyticsFlush() {
+  analyticsDirty = true;
+  if (analyticsFlushTimer) return;
+  analyticsFlushTimer = setTimeout(() => {
+    analyticsFlushTimer = null;
+    flushAnalyticsNow();
+  }, 30000);
+}
+
+process.on('SIGTERM', () => { flushAnalyticsNow().finally(() => process.exit(0)); });
+process.on('SIGINT', () => { flushAnalyticsNow().finally(() => process.exit(0)); });
+
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  const raw = (typeof xff === 'string' && xff.split(',')[0].trim())
+    || (typeof req.headers['x-real-ip'] === 'string' && req.headers['x-real-ip'].trim())
+    || req.socket.remoteAddress
+    || 'unknown';
+  return raw.replace(/^::ffff:/, '');
+}
+
+function parseCookies(cookieHeader) {
+  const map = {};
+  if (!cookieHeader) return map;
+  cookieHeader.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      map[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+    }
+  });
+  return map;
+}
+
+function classifyDevice(ua) {
+  const s = String(ua || '');
+  if (/bot|spider|crawler|slurp|curl|wget|python|httpclient|scrapy|headless|monitor/i.test(s)) {
+    return { device: 'Bot', isBot: true };
+  }
+  if (/iPhone/i.test(s)) return { device: 'iPhone', isBot: false };
+  if (/iPad/i.test(s)) return { device: 'iPad', isBot: false };
+  if (/Android/i.test(s)) return { device: 'Android', isBot: false };
+  if (/Windows/i.test(s)) return { device: 'Windows', isBot: false };
+  if (/Macintosh|Mac OS X/i.test(s)) return { device: 'macOS', isBot: false };
+  if (/Linux/i.test(s)) return { device: 'Linux', isBot: false };
+  return { device: 'Other', isBot: false };
+}
+
+function getBeijingDateKey(ts = Date.now()) {
+  const d = new Date(ts + 8 * 3600 * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function normalizePageKey(pathname) {
+  let p = String(pathname || '/').split('?')[0];
+  p = p.replace(/\/index\.html$/i, '/');
+  if (!p.startsWith('/')) p = '/' + p;
+  if (!p.endsWith('/') && !path.extname(p)) p += '/';
+  return p;
+}
+
+function pruneAnalyticsLimits() {
+  const ipKeys = Object.keys(analytics.ipProfiles);
+  if (ipKeys.length > MAX_ANALYTICS_IPS) {
+    ipKeys.sort((a, b) => (analytics.ipProfiles[a].lastSeen || 0) - (analytics.ipProfiles[b].lastSeen || 0));
+    const removeCount = ipKeys.length - Math.floor(MAX_ANALYTICS_IPS * 0.85);
+    for (let i = 0; i < removeCount; i++) {
+      delete analytics.ipProfiles[ipKeys[i]];
+    }
+  }
+  const dayKeys = Object.keys(analytics.daily).sort();
+  if (dayKeys.length > 365) {
+    for (let i = 0; i < dayKeys.length - 365; i++) {
+      delete analytics.daily[dayKeys[i]];
+    }
+  }
+}
+
+function recordPageVisit(req, res, pathname) {
+  const pageKey = normalizePageKey(pathname);
+  // 跳过私密后台管理页面自身访问，避免污染公开商店访客数据
+  if (pageKey.startsWith('/apps/analytics/') || pageKey.startsWith('/apps/files/')) {
+    return;
+  }
+
+  const ip = getClientIp(req);
+  const cookies = parseCookies(req.headers.cookie);
+  let vid = cookies.dh_vid;
+  if (!vid || !/^[a-f0-9]{12}$/.test(vid)) {
+    vid = crypto.randomBytes(6).toString('hex');
+    res.setHeader('Set-Cookie', `dh_vid=${vid}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`);
+  }
+
+  if (analytics.ignoredIps.includes(ip)) {
+    return;
+  }
+
+  const now = Date.now();
+  const dateKey = getBeijingDateKey(now);
+  const { device, isBot } = classifyDevice(req.headers['user-agent']);
+  const pageLabel = PAGE_LABELS[pageKey] || pageKey;
+
+  analytics.totals.pv += 1;
+
+  if (!analytics.daily[dateKey]) {
+    analytics.daily[dateKey] = { pv: 0, ips: [], visitors: [], pages: {} };
+  }
+  const dayObj = analytics.daily[dateKey];
+  dayObj.pv += 1;
+  if (dayObj.ips.length < 5000 && !dayObj.ips.includes(ip)) dayObj.ips.push(ip);
+  if (dayObj.visitors.length < 5000 && !dayObj.visitors.includes(vid)) dayObj.visitors.push(vid);
+  dayObj.pages[pageKey] = (dayObj.pages[pageKey] || 0) + 1;
+
+  if (!analytics.ipProfiles[ip]) {
+    analytics.ipProfiles[ip] = {
+      ip,
+      count: 0,
+      firstSeen: now,
+      lastSeen: now,
+      device,
+      isBot,
+      pages: {}
+    };
+  }
+  const prof = analytics.ipProfiles[ip];
+  prof.count += 1;
+  prof.lastSeen = now;
+  prof.device = device;
+  prof.isBot = isBot;
+  prof.pages[pageKey] = (prof.pages[pageKey] || 0) + 1;
+
+  analytics.recent.unshift({
+    time: now,
+    ip,
+    vid,
+    page: pageKey,
+    pageLabel,
+    device,
+    isBot
+  });
+  if (analytics.recent.length > MAX_ANALYTICS_RECENT) {
+    analytics.recent.length = MAX_ANALYTICS_RECENT;
+  }
+
+  pruneAnalyticsLimits();
+  scheduleAnalyticsFlush();
+}
 
 // ===================== 元数据加载与持久化 =====================
 let photosMeta = [];
@@ -279,6 +490,9 @@ async function serveStatic(req, res, pathname) {
     const finalStat = await fsp.stat(filePath);
     const ext = path.extname(filePath).toLowerCase();
     const isCodeAsset = ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css';
+    if (ext === '.html' && req.method === 'GET') {
+      recordPageVisit(req, res, pathname);
+    }
     res.writeHead(200, {
       'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
       'Content-Length': finalStat.size,
@@ -286,6 +500,8 @@ async function serveStatic(req, res, pathname) {
     });
     fs.createReadStream(filePath).pipe(res);
   } catch {
+    analytics.totals.blocked404 += 1;
+    scheduleAnalyticsFlush();
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
   }
@@ -654,6 +870,122 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    // 私人访问统计 API（强制 Token 鉴权）
+    if (pathname.startsWith('/api/analytics/')) {
+      const token = extractToken(req, urlObj);
+      if (!verifyToken(token)) {
+        return sendJson(res, 401, { error: '未登录或口令已失效' });
+      }
+
+      if (pathname === '/api/analytics/summary' && req.method === 'GET') {
+        const now = Date.now();
+        const todayKey = getBeijingDateKey(now);
+        const todayRaw = analytics.daily[todayKey] || { pv: 0, ips: [], visitors: [], pages: {} };
+
+        const last7Days = [];
+        for (let i = 6; i >= 0; i--) {
+          const k = getBeijingDateKey(now - i * 86400 * 1000);
+          const d = analytics.daily[k] || { pv: 0, ips: [], visitors: [] };
+          last7Days.push({
+            date: k,
+            label: k.slice(5),
+            pv: d.pv || 0,
+            uniqueIps: (d.ips || []).length,
+            uniqueVisitors: (d.visitors || []).length
+          });
+        }
+
+        const pageCounts = {};
+        const allVisitors = new Set();
+        for (const d of Object.values(analytics.daily)) {
+          for (const v of (d.visitors || [])) allVisitors.add(v);
+          for (const [pk, cnt] of Object.entries(d.pages || {})) {
+            pageCounts[pk] = (pageCounts[pk] || 0) + cnt;
+          }
+        }
+
+        const topPages = Object.entries(pageCounts)
+          .map(([page, count]) => ({ page, label: PAGE_LABELS[page] || page, count }))
+          .sort((a, b) => b.count - a.count);
+
+        const topIps = Object.values(analytics.ipProfiles)
+          .map((p) => {
+            const favEntry = Object.entries(p.pages || {}).sort((a, b) => b[1] - a[1])[0];
+            return {
+              ip: p.ip,
+              count: p.count,
+              firstSeen: p.firstSeen,
+              lastSeen: p.lastSeen,
+              device: p.device || 'Other',
+              isBot: Boolean(p.isBot),
+              topPage: favEntry ? (PAGE_LABELS[favEntry[0]] || favEntry[0]) : '商店主页'
+            };
+          })
+          .sort((a, b) => b.lastSeen - a.lastSeen)
+          .slice(0, 120);
+
+        let storageBytes = 0;
+        try {
+          const st = await fsp.stat(ANALYTICS_FILE);
+          storageBytes = st.size;
+        } catch {
+          storageBytes = Buffer.byteLength(JSON.stringify(analytics));
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          yourIp: getClientIp(req),
+          ignoredIps: analytics.ignoredIps,
+          storageBytes,
+          today: {
+            date: todayKey,
+            pv: todayRaw.pv || 0,
+            uniqueIps: (todayRaw.ips || []).length,
+            uniqueVisitors: (todayRaw.visitors || []).length
+          },
+          allTime: {
+            pv: analytics.totals.pv || 0,
+            uniqueIps: Object.keys(analytics.ipProfiles).length,
+            uniqueVisitors: allVisitors.size,
+            blocked404: analytics.totals.blocked404 || 0
+          },
+          last7Days,
+          topPages,
+          topIps,
+          recent: analytics.recent.slice(0, 120)
+        });
+      }
+
+      if (pathname === '/api/analytics/ignore-ip' && req.method === 'POST') {
+        const raw = await readBodyBuffer(req, 4 * 1024);
+        let body = {};
+        try { body = JSON.parse(raw.toString('utf8')); } catch {}
+        const targetIp = String(body.ip || getClientIp(req)).trim();
+        if (!targetIp) return sendJson(res, 400, { error: '无效 IP' });
+
+        if (body.ignore) {
+          if (!analytics.ignoredIps.includes(targetIp)) {
+            analytics.ignoredIps.push(targetIp);
+          }
+        } else {
+          analytics.ignoredIps = analytics.ignoredIps.filter((x) => x !== targetIp);
+        }
+        await flushAnalyticsNow();
+        return sendJson(res, 200, { ok: true, ignoredIps: analytics.ignoredIps });
+      }
+
+      if (pathname === '/api/analytics/reset' && req.method === 'DELETE') {
+        const keepIgnored = analytics.ignoredIps.slice();
+        analytics = createEmptyAnalytics();
+        analytics.ignoredIps = keepIgnored;
+        analyticsDirty = true;
+        await flushAnalyticsNow();
+        return sendJson(res, 200, { ok: true });
+      }
+
+      return sendJson(res, 404, { error: 'Unknown analytics endpoint' });
+    }
+
     // 系统资源状态（需鉴权）
     if (pathname === '/api/system/stats' && req.method === 'GET') {
       const token = extractToken(req, urlObj);
@@ -822,8 +1154,8 @@ const server = http.createServer(async (req, res) => {
         if (resolved.targetAbs === resolved.rootAbs) {
           return sendJson(res, 400, { error: '不能删除根目录' });
         }
-        // 保护相册核心索引与暂存区根目录不被误删
-        const protectedPaths = new Set([PHOTOS_DIR, THUMBS_DIR, META_FILE, TRANSFER_DIR]);
+        // 保护相册核心索引、统计文件与暂存区根目录不被误删
+        const protectedPaths = new Set([PHOTOS_DIR, THUMBS_DIR, META_FILE, TRANSFER_DIR, ANALYTICS_FILE]);
         if (protectedPaths.has(resolved.targetAbs)) {
           return sendJson(res, 403, { error: '为保护云相册数据，请到「云端相册」中删除照片' });
         }

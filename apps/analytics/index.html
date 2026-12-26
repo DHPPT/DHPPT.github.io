@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f2f2f7">
+  <title>访问统计 · 私人应用商店</title>
+  <link rel="stylesheet" href="analytics.css">
+</head>
+<body>
+  <div class="analytics-app">
+    <header class="nav-bar">
+      <a class="back-btn" href="../../index.html">
+        <span class="back-chevron">‹</span>
+        <span>商店</span>
+      </a>
+      <div class="nav-center">
+        <div class="nav-title">访问统计</div>
+        <div id="nav-sub" class="nav-sub">私密访客分析</div>
+      </div>
+      <button id="btn-refresh" class="nav-action hidden" type="button">刷新</button>
+    </header>
+
+    <!-- 极简未解锁口令框 -->
+    <section id="auth-card" class="auth-card hidden">
+      <form id="auth-form" class="auth-form">
+        <input id="auth-pass" class="auth-input" type="password" placeholder="口令" required>
+        <div id="auth-err" class="auth-err hidden"></div>
+        <button id="auth-submit" class="btn-primary" type="submit">解锁</button>
+      </form>
+    </section>
+
+    <main id="main-area" class="container hidden">
+      <!-- 4 项核心指标 -->
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">今日访问 (PV)</div>
+          <div id="kpi-today-pv" class="kpi-val">0</div>
+          <div id="kpi-today-ip" class="kpi-sub">独立 IP 0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">今日访客 (UV)</div>
+          <div id="kpi-today-uv" class="kpi-val accent">0</div>
+          <div id="kpi-all-uv" class="kpi-sub">累计访客 0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">累计独立 IP</div>
+          <div id="kpi-all-ip" class="kpi-val">0</div>
+          <div id="kpi-storage" class="kpi-sub">记录占用 0 KB</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">累计总访问</div>
+          <div id="kpi-all-pv" class="kpi-val">0</div>
+          <div id="kpi-blocked" class="kpi-sub">拦截扫描 0</div>
+        </div>
+      </section>
+
+      <!-- 近 7 天访问趋势 -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">近 7 天访问趋势</h2>
+          <span class="card-note">PV / IP</span>
+        </div>
+        <div id="chart-7d" class="bar-chart"></div>
+      </section>
+
+      <!-- 各应用热门排行 -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">应用热度排行</h2>
+          <span class="card-note">仅统计真实页面打开</span>
+        </div>
+        <div id="top-pages" class="page-ranks"></div>
+      </section>
+
+      <!-- IP 榜单 / 实时时间轴切换 -->
+      <section class="card">
+        <div class="seg-row">
+          <div class="seg-control">
+            <button class="seg-btn active" type="button" data-panel="ips">IP 榜单</button>
+            <button class="seg-btn" type="button" data-panel="recent">最近时间轴</button>
+          </div>
+          <span id="your-ip-chip" class="ip-chip"></span>
+        </div>
+        <div id="panel-ips" class="records-list"></div>
+        <div id="panel-recent" class="records-list hidden"></div>
+      </section>
+
+      <!-- 底部控制：排除本机 IP / 清空 -->
+      <section class="footer-actions">
+        <button id="btn-toggle-ignore-me" class="btn-secondary" type="button">排除我当前 IP</button>
+        <button id="btn-reset" class="btn-danger" type="button">清空记录</button>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="analytics.js"></script>
+</body>
+</html>
