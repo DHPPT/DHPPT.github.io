@@ -464,7 +464,7 @@ function initVault() {
       errEl.classList.remove('hidden');
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = '解锁私密菜单';
+      submitBtn.textContent = '解锁';
     }
   });
 

@@ -24,13 +24,10 @@
 
     <!-- 未解锁登录框 -->
     <section id="auth-card" class="auth-card hidden">
-      <div class="auth-icon">🔒</div>
-      <h2 class="auth-title">加密文件管理器</h2>
-      <p class="auth-desc">需要输入私人访问口令后方可浏览和管理云服务器上的文件。</p>
       <form id="auth-form" class="auth-form">
-        <input id="auth-pass" class="auth-input" type="password" placeholder="输入访问口令" required>
+        <input id="auth-pass" class="auth-input" type="password" placeholder="口令" required>
         <div id="auth-err" class="auth-err hidden"></div>
-        <button id="auth-submit" class="btn-primary" type="submit">解锁进入</button>
+        <button id="auth-submit" class="btn-primary" type="submit">解锁</button>
       </form>
     </section>
 

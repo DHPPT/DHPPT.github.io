@@ -350,7 +350,7 @@ async function init() {
       els.authErr.classList.remove('hidden');
     } finally {
       els.authSubmit.disabled = false;
-      els.authSubmit.textContent = '解锁进入';
+      els.authSubmit.textContent = '解锁';
     }
   });
 
