@@ -21,8 +21,10 @@ const MAX_FILE_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB per general file
 
 const PHOTOS_DIR = path.join(DATA_DIR, 'photos');
 const THUMBS_DIR = path.join(DATA_DIR, 'thumbs');
+const PC_THUMBS_DIR = path.join(DATA_DIR, 'pc-thumbs');
 const FILES_DIR = path.join(DATA_DIR, 'files');
 const META_FILE = path.join(DATA_DIR, 'meta.json');
+const PC_BRIDGE_SECRET = process.env.PC_BRIDGE_SECRET || '';
 
 const FILE_SCOPES = {
   data: { root: DATA_DIR, writable: true, label: '个人数据' },
@@ -37,6 +39,7 @@ if (!HUB_PASSWORD) {
 
 await fsp.mkdir(PHOTOS_DIR, { recursive: true });
 await fsp.mkdir(THUMBS_DIR, { recursive: true });
+await fsp.mkdir(PC_THUMBS_DIR, { recursive: true });
 await fsp.mkdir(FILES_DIR, { recursive: true });
 
 // ===================== 元数据加载与持久化 =====================
@@ -636,6 +639,124 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown files endpoint' });
     }
 
+    // 电脑相册 API（通过反向 WebSocket 桥接读取在线本地电脑文件夹，强制 Token 鉴权）
+    if (pathname.startsWith('/api/pc-album/')) {
+      const token = extractToken(req, urlObj);
+      if (!verifyToken(token)) {
+        return sendJson(res, 401, { error: '未登录或口令已失效' });
+      }
+
+      if (pathname === '/api/pc-album/status' && req.method === 'GET') {
+        return sendJson(res, 200, {
+          ok: true,
+          online: isPcOnline(),
+          pcName: pcBridge.pcName,
+          rootName: pcBridge.rootName,
+          lastSeenAt: pcBridge.lastSeenAt
+        });
+      }
+
+      if (pathname === '/api/pc-album/index' && req.method === 'GET') {
+        if (!isPcOnline()) {
+          return sendJson(res, 200, {
+            ok: true,
+            online: false,
+            pcName: pcBridge.pcName,
+            lastSeenAt: pcBridge.lastSeenAt,
+            folders: [],
+            photos: []
+          });
+        }
+        const forceRefresh = urlObj.searchParams.get('refresh') === '1';
+        const now = Date.now();
+        if (!forceRefresh && pcBridge.cachedIndex && now - pcBridge.cachedIndexAt < 15000) {
+          return sendJson(res, 200, {
+            ok: true,
+            online: true,
+            pcName: pcBridge.pcName,
+            ...pcBridge.cachedIndex
+          });
+        }
+        const resp = await callPcAgent({ cmd: 'scan' }, 20000);
+        pcBridge.cachedIndex = resp.data;
+        pcBridge.cachedIndexAt = Date.now();
+        if (resp.data && resp.data.rootName) pcBridge.rootName = resp.data.rootName;
+        return sendJson(res, 200, {
+          ok: true,
+          online: true,
+          pcName: pcBridge.pcName,
+          ...resp.data
+        });
+      }
+
+      if (pathname.startsWith('/api/pc-album/thumb/') && req.method === 'GET') {
+        const id = decodeURIComponent(pathname.slice('/api/pc-album/thumb/'.length)).replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!id) return sendJson(res, 400, { error: '无效照片 ID' });
+
+        const cachePath = path.join(PC_THUMBS_DIR, `${id}.webp`);
+        if (fs.existsSync(cachePath)) {
+          const st = await fsp.stat(cachePath);
+          res.writeHead(200, {
+            'Content-Type': 'image/webp',
+            'Content-Length': st.size,
+            'Cache-Control': 'private, max-age=604800'
+          });
+          fs.createReadStream(cachePath).pipe(res);
+          return;
+        }
+
+        if (!isPcOnline()) {
+          return sendJson(res, 503, { error: '本地电脑当前离线' });
+        }
+
+        const resp = await callPcAgent({ cmd: 'thumb', id }, 25000);
+        let outBuf = resp.binary;
+        let outType = resp.contentType || 'image/webp';
+
+        if (outType !== 'image/webp' && outBuf && outBuf.length > 0) {
+          try {
+            outBuf = await sharp(outBuf, { failOn: 'none' })
+              .rotate()
+              .resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true })
+              .webp({ quality: 78 })
+              .toBuffer();
+            outType = 'image/webp';
+          } catch {}
+        }
+
+        if (outType === 'image/webp' && outBuf && outBuf.length > 0) {
+          fsp.writeFile(cachePath, outBuf).catch(() => {});
+        }
+
+        res.writeHead(200, {
+          'Content-Type': outType,
+          'Content-Length': outBuf.length,
+          'Cache-Control': 'private, max-age=604800'
+        });
+        res.end(outBuf);
+        return;
+      }
+
+      if (pathname.startsWith('/api/pc-album/raw/') && req.method === 'GET') {
+        const id = decodeURIComponent(pathname.slice('/api/pc-album/raw/'.length)).replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!id) return sendJson(res, 400, { error: '无效照片 ID' });
+        if (!isPcOnline()) {
+          return sendJson(res, 503, { error: '本地电脑当前离线' });
+        }
+        const resp = await callPcAgent({ cmd: 'raw', id }, 45000);
+        const outBuf = resp.binary;
+        res.writeHead(200, {
+          'Content-Type': resp.contentType || 'application/octet-stream',
+          'Content-Length': outBuf.length,
+          'Cache-Control': 'private, max-age=3600'
+        });
+        res.end(outBuf);
+        return;
+      }
+
+      return sendJson(res, 404, { error: 'Unknown pc-album endpoint' });
+    }
+
     // 静态托管私人应用商店页面
     if (req.method === 'GET' || req.method === 'HEAD') {
       return await serveStatic(req, res, pathname);
@@ -648,11 +769,128 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// ===================== WebSocket 预留：3D 贪吃蛇联机房间 =====================
-const wss = new WebSocketServer({ server, path: '/ws/snake3d' });
+// ===================== WebSocket 多路分发（3D 贪吃蛇联机 + 电脑相册反向桥接） =====================
+const snakeWss = new WebSocketServer({ noServer: true });
+const pcBridgeWss = new WebSocketServer({ noServer: true, maxPayload: 35 * 1024 * 1024 });
+
+const pcBridge = {
+  ws: null,
+  pcName: '',
+  rootName: '',
+  lastSeenAt: 0,
+  cachedIndex: null,
+  cachedIndexAt: 0,
+  pending: new Map()
+};
+
+function isPcOnline() {
+  return Boolean(pcBridge.ws && pcBridge.ws.readyState === 1);
+}
+
+function callPcAgent(payload, timeoutMs = 20000) {
+  return new Promise((resolve, reject) => {
+    if (!isPcOnline()) {
+      reject(Object.assign(new Error('本地电脑当前离线'), { status: 503 }));
+      return;
+    }
+    const reqId = crypto.randomBytes(6).toString('hex');
+    const timer = setTimeout(() => {
+      pcBridge.pending.delete(reqId);
+      reject(Object.assign(new Error('请求本地电脑超时'), { status: 504 }));
+    }, timeoutMs);
+
+    pcBridge.pending.set(reqId, { resolve, reject, timer });
+    pcBridge.ws.send(JSON.stringify({ reqId, ...payload }));
+  });
+}
+
+pcBridgeWss.on('connection', (ws, req) => {
+  const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const providedSecret = req.headers['x-pc-secret'] || urlObj.searchParams.get('secret') || '';
+  if (!PC_BRIDGE_SECRET || !timingSafeEqualStr(providedSecret, PC_BRIDGE_SECRET)) {
+    ws.close(4001, 'Unauthorized');
+    return;
+  }
+
+  if (pcBridge.ws && pcBridge.ws !== ws) {
+    try { pcBridge.ws.close(4000, 'Replaced by new connection'); } catch {}
+  }
+
+  pcBridge.ws = ws;
+  pcBridge.pcName = decodeURIComponent(String(req.headers['x-pc-name'] || urlObj.searchParams.get('name') || '我的电脑'));
+  pcBridge.lastSeenAt = Date.now();
+  pcBridge.cachedIndex = null;
+  console.log(`[pc-bridge] Connected: ${pcBridge.pcName}`);
+
+  const pingInterval = setInterval(() => {
+    if (ws.readyState === 1) ws.ping();
+  }, 25000);
+
+  ws.on('pong', () => {
+    pcBridge.lastSeenAt = Date.now();
+  });
+
+  ws.on('message', (raw, isBinary) => {
+    pcBridge.lastSeenAt = Date.now();
+    try {
+      if (isBinary) {
+        const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+        if (buf.length < 4) return;
+        const headerLen = buf.readUInt32BE(0);
+        if (buf.length < 4 + headerLen) return;
+        const header = JSON.parse(buf.subarray(4, 4 + headerLen).toString('utf8'));
+        const body = buf.subarray(4 + headerLen);
+        const pending = pcBridge.pending.get(header.reqId);
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        pcBridge.pending.delete(header.reqId);
+        if (!header.ok) {
+          pending.reject(Object.assign(new Error(header.error || '电脑读取失败'), { status: header.status || 404 }));
+        } else {
+          pending.resolve({ ...header, binary: body });
+        }
+        return;
+      }
+
+      const msg = JSON.parse(raw.toString('utf8'));
+      if (msg.type === 'hello') {
+        if (msg.pcName) pcBridge.pcName = String(msg.pcName);
+        if (msg.rootName) pcBridge.rootName = String(msg.rootName);
+        return;
+      }
+      if (msg.reqId && pcBridge.pending.has(msg.reqId)) {
+        const pending = pcBridge.pending.get(msg.reqId);
+        clearTimeout(pending.timer);
+        pcBridge.pending.delete(msg.reqId);
+        if (!msg.ok) {
+          pending.reject(Object.assign(new Error(msg.error || '电脑处理失败'), { status: msg.status || 500 }));
+        } else {
+          pending.resolve(msg);
+        }
+      }
+    } catch (err) {
+      console.error('[pc-bridge] message parse error:', err);
+    }
+  });
+
+  ws.on('close', () => {
+    clearInterval(pingInterval);
+    if (pcBridge.ws === ws) {
+      pcBridge.ws = null;
+      pcBridge.cachedIndex = null;
+      for (const [reqId, p] of pcBridge.pending.entries()) {
+        clearTimeout(p.timer);
+        p.reject(Object.assign(new Error('本地电脑已断开连接'), { status: 503 }));
+        pcBridge.pending.delete(reqId);
+      }
+      console.log(`[pc-bridge] Disconnected: ${pcBridge.pcName}`);
+    }
+  });
+});
+
 const rooms = new Map();
 
-wss.on('connection', (ws) => {
+snakeWss.on('connection', (ws) => {
   let currentRoom = null;
   const clientId = crypto.randomBytes(4).toString('hex');
 
@@ -684,6 +922,19 @@ wss.on('connection', (ws) => {
       if (rooms.get(currentRoom).size === 0) rooms.delete(currentRoom);
     }
   });
+});
+
+server.on('upgrade', (req, socket, head) => {
+  const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (urlObj.pathname === '/ws/snake3d') {
+    snakeWss.handleUpgrade(req, socket, head, (ws) => snakeWss.emit('connection', ws, req));
+    return;
+  }
+  if (urlObj.pathname === '/ws/pc-bridge') {
+    pcBridgeWss.handleUpgrade(req, socket, head, (ws) => pcBridgeWss.emit('connection', ws, req));
+    return;
+  }
+  socket.destroy();
 });
 
 server.listen(PORT, '0.0.0.0', () => {

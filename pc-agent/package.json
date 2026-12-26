@@ -1,0 +1,16 @@
+{
+  "name": "dihong-pc-album-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only home PC photo bridge agent for Dihong Private Store",
+  "scripts": {
+    "start": "node agent.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.33.5"
+  }
+}

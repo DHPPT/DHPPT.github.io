@@ -1,0 +1,6 @@
+{
+  "serverWsUrl": "ws://39.106.164.141/ws/pc-bridge",
+  "secret": "PUT_YOUR_PC_BRIDGE_SECRET_HERE",
+  "photoDir": "D:\\Photos",
+  "pcName": "家里电脑"
+}

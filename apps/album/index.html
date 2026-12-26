@@ -23,11 +23,12 @@
       <button id="nav-right-btn" class="nav-action hidden" type="button">清空</button>
     </header>
 
-    <!-- 本地 / 云端模式切换栏 -->
+    <!-- 本地 / 云端 / 电脑 模式切换栏 -->
     <section class="mode-bar">
-      <div class="mode-switch">
+      <div class="mode-switch mode-switch-3">
         <button class="mode-btn active" type="button" data-source="local">本地相册</button>
         <button class="mode-btn" type="button" data-source="cloud">云端相册</button>
+        <button class="mode-btn" type="button" data-source="pc">电脑相册</button>
       </div>
       <button id="btn-cloud-settings" class="cloud-cfg-btn hidden" type="button">设置</button>
     </section>
@@ -72,6 +73,24 @@
         <div id="cloud-login-error" class="form-error hidden"></div>
         <button id="btn-cloud-connect" class="btn-primary full-width" type="submit">连接并解锁云相册</button>
       </form>
+    </section>
+
+    <!-- 电脑相册离线卡片 -->
+    <section id="pc-offline-card" class="empty-state hidden">
+      <div class="empty-badge pc-badge">💻</div>
+      <h2 class="empty-title">电脑当前离线</h2>
+      <p id="pc-offline-desc" class="empty-desc">请在开机后的本地电脑上运行 pc-agent 桥接程序，上线后即可按原文件夹结构浏览电脑里的全部照片。</p>
+      <button id="btn-pc-retry" class="btn-primary pc-retry-btn" type="button">重新检测连接</button>
+    </section>
+
+    <!-- 电脑相册文件夹导航与子文件夹分类区 -->
+    <section id="pc-browser" class="pc-browser hidden">
+      <div class="pc-path-bar">
+        <button id="pc-btn-up" class="pc-up-btn" type="button">↑ 上级</button>
+        <div id="pc-breadcrumb" class="pc-breadcrumb">全部目录</div>
+        <button id="pc-btn-recursive" class="pc-scope-toggle" type="button">仅本层</button>
+      </div>
+      <div id="pc-folders-grid" class="pc-folders-grid hidden"></div>
     </section>
 
     <!-- 筛选、排序与视图工具栏 -->

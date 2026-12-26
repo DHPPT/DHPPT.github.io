@@ -7,9 +7,17 @@ const STORAGE_CLOUD_URL = 'dihong_album_cloud_url';
 const STORAGE_CLOUD_TOKEN = 'dihong_album_cloud_token';
 
 const state = {
-  source: 'local', // 'local' | 'cloud'
+  source: 'local', // 'local' | 'cloud' | 'pc'
   localPhotos: [],
   cloudPhotos: [],
+  pcOnline: false,
+  pcName: '我的电脑',
+  pcRootName: '全部目录',
+  pcLastSeenAt: 0,
+  pcFolders: [],
+  pcPhotos: [],
+  pcCurrentFolder: '', // '' 表示根目录
+  pcIncludeSubfolders: false,
   cloudUrl: '',
   cloudToken: '',
   cloudAuthenticated: false,
@@ -61,13 +69,42 @@ function syncTheme() {
   if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
 }
 
+function normalizeUrl(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getPcPhotosInCurrentFolder() {
+  const cur = state.pcCurrentFolder;
+  if (state.pcIncludeSubfolders) {
+    if (!cur) return state.pcPhotos;
+    const prefix = `${cur}/`;
+    return state.pcPhotos.filter((p) => p.folderPath === cur || p.folderPath.startsWith(prefix));
+  }
+  return state.pcPhotos.filter((p) => p.folderPath === cur);
+}
+
+function getPcDirectSubfolders() {
+  const cur = state.pcCurrentFolder;
+  return state.pcFolders.filter((f) => f.path !== '' && f.parentPath === cur);
+}
+
 function getActivePhotos() {
-  return state.source === 'cloud' ? state.cloudPhotos : state.localPhotos;
+  if (state.source === 'cloud') return state.cloudPhotos;
+  if (state.source === 'pc') return getPcPhotosInCurrentFolder();
+  return state.localPhotos;
 }
 
 function getVisiblePhotos() {
   const photos = getActivePhotos();
-  let list = state.filter === 'favorite'
+  let list = (state.source !== 'pc' && state.filter === 'favorite')
     ? photos.filter((p) => p.favorite)
     : photos.slice();
 
@@ -79,18 +116,6 @@ function getVisiblePhotos() {
     list.sort((a, b) => b.addedAt - a.addedAt);
   }
   return list;
-}
-
-function normalizeUrl(url) {
-  return String(url || '').trim().replace(/\/+$/, '');
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function readDimensions(url) {
@@ -144,7 +169,7 @@ async function importLocalFiles(fileList) {
   showToast(`已导入 ${created.length} 张本地图片`);
 }
 
-// ===================== 云端相册 API =====================
+// ===================== 云端与电脑相册 API =====================
 function mapCloudPhoto(p) {
   const base = normalizeUrl(state.cloudUrl);
   const q = `?token=${encodeURIComponent(state.cloudToken)}`;
@@ -166,6 +191,29 @@ function mapCloudPhoto(p) {
   };
 }
 
+function mapPcPhoto(p) {
+  const base = normalizeUrl(state.cloudUrl);
+  const q = `?token=${encodeURIComponent(state.cloudToken)}`;
+  return {
+    id: p.id,
+    name: p.name,
+    folderPath: p.folderPath || '',
+    relPath: p.relPath || p.name,
+    size: p.size || 0,
+    sizeText: formatBytes(p.size || 0),
+    format: p.format || 'IMAGE',
+    width: 0,
+    height: 0,
+    dimText: p.folderPath || state.pcRootName || '根目录',
+    lastModified: p.mtime || Date.now(),
+    dateText: formatDate(p.mtime),
+    addedAt: p.mtime || Date.now(),
+    thumbUrl: `${base}/api/pc-album/thumb/${encodeURIComponent(p.id)}${q}`,
+    fullUrl: `${base}/api/pc-album/raw/${encodeURIComponent(p.id)}${q}`,
+    favorite: false
+  };
+}
+
 async function fetchCloudList(silent = false) {
   if (!state.cloudUrl || !state.cloudToken) {
     state.cloudAuthenticated = false;
@@ -174,7 +222,7 @@ async function fetchCloudList(silent = false) {
   }
 
   state.cloudLoading = true;
-  if (!silent) els.navStats.textContent = '正在同步云端相册...';
+  if (!silent && state.source === 'cloud') els.navStats.textContent = '正在同步云端相册...';
 
   try {
     const res = await fetch(`${normalizeUrl(state.cloudUrl)}/api/album/list`, {
@@ -203,12 +251,59 @@ async function fetchCloudList(silent = false) {
   }
 }
 
+async function fetchPcIndex(forceRefresh = false, silent = false) {
+  if (!state.cloudUrl || !state.cloudToken) {
+    state.cloudAuthenticated = false;
+    renderAll();
+    return false;
+  }
+
+  if (!silent && state.source === 'pc') {
+    els.navStats.textContent = '正在扫描电脑文件夹...';
+  }
+
+  try {
+    const qs = forceRefresh ? '?refresh=1' : '';
+    const res = await fetch(`${normalizeUrl(state.cloudUrl)}/api/pc-album/index${qs}`, {
+      headers: { Authorization: `Bearer ${state.cloudToken}` }
+    });
+    if (res.status === 401) {
+      state.cloudAuthenticated = false;
+      state.cloudToken = '';
+      localStorage.removeItem(STORAGE_CLOUD_TOKEN);
+      renderAll();
+      return false;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    state.cloudAuthenticated = true;
+    state.pcOnline = Boolean(data.online);
+    state.pcName = data.pcName || '我的电脑';
+    state.pcRootName = data.rootName || '全部目录';
+    state.pcLastSeenAt = data.lastSeenAt || 0;
+    state.pcFolders = Array.isArray(data.folders) ? data.folders : [];
+    state.pcPhotos = Array.isArray(data.photos) ? data.photos.map(mapPcPhoto) : [];
+
+    // 若当前路径已不存在则回根目录
+    if (state.pcCurrentFolder && !state.pcFolders.some((f) => f.path === state.pcCurrentFolder)) {
+      state.pcCurrentFolder = '';
+    }
+    renderAll();
+    return true;
+  } catch (err) {
+    console.warn('PC album sync failed:', err);
+    if (!silent) showToast('读取电脑相册失败');
+    renderAll();
+    return false;
+  }
+}
+
 async function loginCloud(url, password) {
   const cleanUrl = normalizeUrl(url);
   els.cloudLoginError.classList.add('hidden');
 
   if (window.location.protocol === 'https:' && cleanUrl.startsWith('http://')) {
-    els.cloudLoginError.textContent = '当前页面是 HTTPS，浏览器会拦截明文 HTTP 接口。未完成域名备案前，请直接访问服务器地址打开，或配置 HTTPS 域名。';
+    els.cloudLoginError.textContent = '当前页面是 HTTPS，浏览器会拦截明文 HTTP 接口。请直接访问服务器地址或配置 HTTPS 域名。';
     els.cloudLoginError.classList.remove('hidden');
     return;
   }
@@ -232,8 +327,12 @@ async function loginCloud(url, password) {
     localStorage.setItem(STORAGE_CLOUD_URL, cleanUrl);
     localStorage.setItem(STORAGE_CLOUD_TOKEN, data.token);
     els.cloudPassInput.value = '';
-    await fetchCloudList(false);
-    showToast('云相册已连接');
+    if (state.source === 'pc') {
+      await fetchPcIndex(false, false);
+    } else {
+      await fetchCloudList(false);
+    }
+    showToast('已连接');
   } catch (err) {
     els.cloudLoginError.textContent = err.message || '无法连接到服务器，请确认地址与端口';
     els.cloudLoginError.classList.remove('hidden');
@@ -316,29 +415,112 @@ async function detectSameOriginBackend() {
   }
 }
 
-// ===================== 渲染 =====================
+// ===================== 电脑相册文件夹分类渲染 =====================
+function renderPcBrowser() {
+  const cur = state.pcCurrentFolder;
+  els.pcBtnUp.disabled = cur === '';
+  els.pcBtnRecursive.textContent = state.pcIncludeSubfolders ? '含子目录' : '仅本层';
+  els.pcBtnRecursive.classList.toggle('active', state.pcIncludeSubfolders);
+
+  // 面包屑
+  const parts = cur ? cur.split('/') : [];
+  els.pcBreadcrumb.innerHTML = '';
+
+  const rootBtn = document.createElement('button');
+  rootBtn.type = 'button';
+  rootBtn.className = `crumb-btn ${parts.length === 0 ? 'current' : ''}`;
+  rootBtn.textContent = state.pcRootName || '全部目录';
+  rootBtn.addEventListener('click', () => {
+    state.pcCurrentFolder = '';
+    renderAll();
+  });
+  els.pcBreadcrumb.appendChild(rootBtn);
+
+  let acc = '';
+  parts.forEach((seg, idx) => {
+    const sep = document.createElement('span');
+    sep.className = 'crumb-sep';
+    sep.textContent = '›';
+    els.pcBreadcrumb.appendChild(sep);
+
+    acc = acc ? `${acc}/${seg}` : seg;
+    const target = acc;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `crumb-btn ${idx === parts.length - 1 ? 'current' : ''}`;
+    btn.textContent = seg;
+    btn.addEventListener('click', () => {
+      state.pcCurrentFolder = target;
+      renderAll();
+    });
+    els.pcBreadcrumb.appendChild(btn);
+  });
+
+  // 子文件夹分类卡片
+  const subfolders = getPcDirectSubfolders();
+  if (subfolders.length === 0) {
+    els.pcFoldersGrid.classList.add('hidden');
+    els.pcFoldersGrid.innerHTML = '';
+    return;
+  }
+
+  els.pcFoldersGrid.classList.remove('hidden');
+  els.pcFoldersGrid.innerHTML = '';
+  const base = normalizeUrl(state.cloudUrl);
+  const q = `?token=${encodeURIComponent(state.cloudToken)}`;
+
+  subfolders.forEach((folder) => {
+    const card = document.createElement('div');
+    card.className = 'folder-card';
+    const coverSrc = folder.coverId
+      ? `${base}/api/pc-album/thumb/${encodeURIComponent(folder.coverId)}${q}`
+      : '';
+    card.innerHTML = `
+      <div class="folder-cover">
+        ${coverSrc ? `<img src="${coverSrc}" alt="" loading="lazy">` : ''}
+        <span class="folder-count-pill">${folder.totalCount} 张</span>
+      </div>
+      <div class="folder-info">
+        <span>📁</span>
+        <span class="folder-name">${escapeHtml(folder.name)}</span>
+      </div>
+    `;
+    card.addEventListener('click', () => {
+      state.pcCurrentFolder = folder.path;
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    els.pcFoldersGrid.appendChild(card);
+  });
+}
+
+// ===================== 主渲染 =====================
 function renderAll() {
   const isCloud = state.source === 'cloud';
-  const needLogin = isCloud && !state.cloudAuthenticated;
-  const photos = getActivePhotos();
-  const total = photos.length;
-  const favCount = photos.filter((p) => p.favorite).length;
-  const totalSize = photos.reduce((s, p) => s + p.size, 0);
+  const isPc = state.source === 'pc';
+  const isRemote = isCloud || isPc;
+  const needLogin = isRemote && !state.cloudAuthenticated;
+  const pcOffline = isPc && state.cloudAuthenticated && !state.pcOnline;
 
   document.querySelectorAll('.mode-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.source === state.source);
   });
 
-  els.btnCloudSettings.classList.toggle('hidden', !isCloud || !state.cloudAuthenticated);
+  els.btnCloudSettings.classList.toggle('hidden', !isRemote || !state.cloudAuthenticated);
   els.cloudLoginCard.classList.toggle('hidden', !needLogin);
-  els.importBar.classList.toggle('hidden', needLogin);
+  els.pcOfflineCard.classList.toggle('hidden', !pcOffline);
+  els.importBar.classList.toggle('hidden', needLogin || isPc);
+  els.pcBrowser.classList.toggle('hidden', !(isPc && state.cloudAuthenticated && state.pcOnline));
 
   els.btnAlbum.textContent = isCloud ? '上传手机照片到云端' : '从手机相册选择图片';
   els.btnCamera.textContent = isCloud ? '拍传' : '拍照';
   els.lbDeleteLabel.textContent = isCloud ? '删除' : '移出';
+  document.getElementById('lb-fav').classList.toggle('hidden', isPc);
+  document.getElementById('lb-delete').classList.toggle('hidden', isPc);
+  document.querySelector('.seg-control').classList.toggle('hidden', isPc);
 
   if (needLogin) {
-    els.navStats.textContent = '未连接云端';
+    els.navStats.textContent = '未解锁';
     els.navRightBtn.classList.add('hidden');
     els.toolbar.classList.add('hidden');
     els.emptyState.classList.add('hidden');
@@ -347,11 +529,39 @@ function renderAll() {
     return;
   }
 
-  els.navStats.textContent = total > 0
-    ? `${isCloud ? '云端' : '本地'} ${total} 张 · ${formatBytes(totalSize)}`
-    : `${isCloud ? '云端' : '本地'} 0 张照片`;
+  if (pcOffline) {
+    els.navStats.textContent = '电脑当前离线';
+    els.navRightBtn.textContent = '刷新';
+    els.navRightBtn.className = 'nav-action accent';
+    els.navRightBtn.classList.remove('hidden');
+    els.pcOfflineDesc.textContent = state.pcLastSeenAt
+      ? `上次在线：${formatDate(state.pcLastSeenAt)}。请在开机后的电脑上运行 pc-agent，上线后即可按原文件夹结构浏览照片。`
+      : '请在开机后的本地电脑上运行 pc-agent 桥接程序，上线后即可按原文件夹结构浏览电脑里的全部照片。';
+    els.toolbar.classList.add('hidden');
+    els.emptyState.classList.add('hidden');
+    els.emptyFav.classList.add('hidden');
+    els.gallery.innerHTML = '';
+    return;
+  }
 
-  if (isCloud) {
+  if (isPc) {
+    renderPcBrowser();
+  }
+
+  const photos = getActivePhotos();
+  const total = photos.length;
+  const favCount = photos.filter((p) => p.favorite).length;
+  const totalSize = photos.reduce((s, p) => s + p.size, 0);
+
+  if (isPc) {
+    els.navStats.textContent = `${state.pcName} · 共 ${state.pcPhotos.length} 张 · ${Math.max(0, state.pcFolders.length - 1)} 文件夹`;
+  } else {
+    els.navStats.textContent = total > 0
+      ? `${isCloud ? '云端' : '本地'} ${total} 张 · ${formatBytes(totalSize)}`
+      : `${isCloud ? '云端' : '本地'} 0 张照片`;
+  }
+
+  if (isRemote) {
     els.navRightBtn.textContent = '刷新';
     els.navRightBtn.className = 'nav-action accent';
     els.navRightBtn.classList.remove('hidden');
@@ -368,7 +578,13 @@ function renderAll() {
   els.btnLayout.textContent = LAYOUT_LABELS[state.layout];
 
   const visible = getVisiblePhotos();
-  if (isCloud) {
+  const hasSubfolders = isPc && getPcDirectSubfolders().length > 0;
+
+  if (isPc) {
+    els.emptyTitle.textContent = hasSubfolders ? '' : '当前文件夹暂无图片';
+    els.emptyDesc.textContent = '请点击上方子文件夹进入，或点击「仅本层」切换为「含子目录」查看全部图片。';
+    els.emptyPrivacy.textContent = `只读连接自：${state.pcName} / ${state.pcRootName}`;
+  } else if (isCloud) {
     els.emptyTitle.textContent = '云端相册还是空的';
     els.emptyDesc.textContent = '点击上方「上传手机照片到云端」，服务器会自动生成 WebP 缩略图，任何设备登录口令即可随时秒开。';
     els.emptyPrivacy.textContent = `已连接私人服务器：${state.cloudUrl}`;
@@ -378,8 +594,8 @@ function renderAll() {
     els.emptyPrivacy.textContent = '所有图片仅在你的手机浏览器本地读取，绝不上传至任何服务器。';
   }
 
-  els.emptyState.classList.toggle('hidden', total > 0);
-  els.emptyFav.classList.toggle('hidden', !(total > 0 && visible.length === 0));
+  els.emptyState.classList.toggle('hidden', total > 0 || hasSubfolders);
+  els.emptyFav.classList.toggle('hidden', !(!isPc && total > 0 && visible.length === 0));
 
   els.gallery.className = `gallery ${state.layout}`;
   els.gallery.innerHTML = '';
@@ -392,7 +608,7 @@ function renderAll() {
         <img class="photo-list-thumb" src="${photo.thumbUrl}" alt="" loading="lazy">
         <div class="photo-list-info">
           <div class="photo-list-name">${escapeHtml(photo.name)}</div>
-          <div class="photo-list-sub">${photo.dimText} · ${photo.sizeText} · ${photo.format}</div>
+          <div class="photo-list-sub">${escapeHtml(photo.dimText)} · ${photo.sizeText} · ${photo.format}</div>
           <div class="photo-list-sub">${photo.dateText}</div>
         </div>
         <div class="photo-list-star">${photo.favorite ? '★' : ''}</div>
@@ -407,7 +623,7 @@ function renderAll() {
     tile.innerHTML = `
       <img src="${photo.thumbUrl}" alt="" loading="lazy">
       ${photo.favorite ? '<div class="tile-fav">★</div>' : ''}
-      ${state.layout === 'grid-2' ? `<div class="tile-meta"><span>${photo.dimText}</span><span>${photo.sizeText}</span></div>` : ''}
+      ${state.layout === 'grid-2' ? `<div class="tile-meta"><span>${escapeHtml(photo.dimText)}</span><span>${photo.sizeText}</span></div>` : ''}
     `;
     tile.addEventListener('click', () => openLightbox(idx));
     els.gallery.appendChild(tile);
@@ -472,13 +688,13 @@ function renderLightboxPhoto() {
 
   els.lbImg.src = photo.fullUrl;
   els.lbCounter.textContent = `${state.lightboxIndex + 1} / ${visible.length}`;
-  els.lbFilename.textContent = photo.name;
+  els.lbFilename.textContent = photo.relPath || photo.name;
 
   els.lbFavIcon.textContent = photo.favorite ? '★' : '☆';
   els.lbFavIcon.style.color = photo.favorite ? '#facc15' : '#ffffff';
   els.lbFavLabel.textContent = photo.favorite ? '已收藏' : '收藏';
 
-  els.infoName.textContent = photo.name;
+  els.infoName.textContent = photo.relPath || photo.name;
   els.infoDim.textContent = photo.dimText;
   els.infoSize.textContent = `${photo.sizeText} · ${photo.format}`;
   els.infoDate.textContent = photo.dateText;
@@ -649,6 +865,13 @@ async function init() {
   els.cloudPassInput = document.getElementById('cloud-pass-input');
   els.cloudLoginError = document.getElementById('cloud-login-error');
   els.btnCloudConnect = document.getElementById('btn-cloud-connect');
+  els.pcOfflineCard = document.getElementById('pc-offline-card');
+  els.pcOfflineDesc = document.getElementById('pc-offline-desc');
+  els.pcBrowser = document.getElementById('pc-browser');
+  els.pcBtnUp = document.getElementById('pc-btn-up');
+  els.pcBreadcrumb = document.getElementById('pc-breadcrumb');
+  els.pcBtnRecursive = document.getElementById('pc-btn-recursive');
+  els.pcFoldersGrid = document.getElementById('pc-folders-grid');
   els.toolbar = document.getElementById('toolbar');
   els.countAll = document.getElementById('count-all');
   els.countFav = document.getElementById('count-fav');
@@ -679,7 +902,6 @@ async function init() {
   els.infoDate = document.getElementById('info-date');
   els.toast = document.getElementById('toast');
 
-  // 恢复云端配置
   state.cloudUrl = localStorage.getItem(STORAGE_CLOUD_URL) || '';
   state.cloudToken = localStorage.getItem(STORAGE_CLOUD_TOKEN) || '';
 
@@ -689,13 +911,18 @@ async function init() {
   if (sameOriginHasApi) {
     if (!state.cloudUrl) state.cloudUrl = window.location.origin;
     els.cloudUrlInput.value = state.cloudUrl;
-    state.source = requestedMode === 'local' ? 'local' : 'cloud';
+    if (requestedMode === 'local' || requestedMode === 'cloud' || requestedMode === 'pc') {
+      state.source = requestedMode;
+    } else {
+      state.source = 'cloud';
+    }
     if (state.cloudToken) {
-      await fetchCloudList(true);
+      if (state.source === 'pc') await fetchPcIndex(false, true);
+      else await fetchCloudList(true);
     }
   } else {
     els.cloudUrlInput.value = state.cloudUrl || 'https://photo.dihong.wang';
-    if (requestedMode === 'cloud') state.source = 'cloud';
+    if (requestedMode === 'cloud' || requestedMode === 'pc') state.source = requestedMode;
   }
 
   document.querySelectorAll('.mode-btn').forEach((btn) => {
@@ -703,17 +930,38 @@ async function init() {
       state.source = btn.dataset.source;
       closeLightbox();
       renderAll();
-      if (state.source === 'cloud' && state.cloudToken && !state.cloudAuthenticated) {
+      if (state.source === 'cloud' && state.cloudToken) {
         fetchCloudList(false);
+      } else if (state.source === 'pc' && state.cloudToken) {
+        fetchPcIndex(false, false);
       }
     });
   });
 
+  document.getElementById('btn-pc-retry').addEventListener('click', () => {
+    fetchPcIndex(true, false);
+  });
+
+  els.pcBtnUp.addEventListener('click', () => {
+    if (!state.pcCurrentFolder) return;
+    const parts = state.pcCurrentFolder.split('/');
+    parts.pop();
+    state.pcCurrentFolder = parts.join('/');
+    renderAll();
+  });
+
+  els.pcBtnRecursive.addEventListener('click', () => {
+    state.pcIncludeSubfolders = !state.pcIncludeSubfolders;
+    renderAll();
+  });
+
   els.btnCloudSettings.addEventListener('click', () => {
-    if (!window.confirm('退出当前云相册登录并重新配置服务器地址/口令？')) return;
+    if (!window.confirm('退出当前远程登录并重新配置服务器地址/口令？')) return;
     state.cloudAuthenticated = false;
     state.cloudToken = '';
     state.cloudPhotos = [];
+    state.pcPhotos = [];
+    state.pcFolders = [];
     localStorage.removeItem(STORAGE_CLOUD_TOKEN);
     els.cloudUrlInput.value = state.cloudUrl || window.location.origin;
     renderAll();
@@ -732,7 +980,7 @@ async function init() {
     input.addEventListener('change', (e) => {
       if (state.source === 'cloud') {
         uploadCloudFiles(e.target.files);
-      } else {
+      } else if (state.source === 'local') {
         importLocalFiles(e.target.files);
       }
       e.target.value = '';
@@ -755,6 +1003,11 @@ async function init() {
     if (state.source === 'cloud') {
       fetchCloudList(false);
       showToast('正在刷新云端列表...');
+      return;
+    }
+    if (state.source === 'pc') {
+      fetchPcIndex(true, false);
+      showToast('正在重新扫描电脑目录...');
       return;
     }
     if (!window.confirm('确定清空当前浏览器中的本地图片列表？（不会删除手机原图）')) return;
@@ -795,6 +1048,7 @@ async function init() {
   });
 
   document.getElementById('lb-fav').addEventListener('click', async () => {
+    if (state.source === 'pc') return;
     const visible = getVisiblePhotos();
     const current = visible[state.lightboxIndex];
     if (!current) return;
@@ -834,6 +1088,7 @@ async function init() {
   });
 
   document.getElementById('lb-delete').addEventListener('click', async () => {
+    if (state.source === 'pc') return;
     const visible = getVisiblePhotos();
     const current = visible[state.lightboxIndex];
     if (!current) return;
