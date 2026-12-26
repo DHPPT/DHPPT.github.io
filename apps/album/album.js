@@ -683,17 +683,19 @@ async function init() {
   state.cloudUrl = localStorage.getItem(STORAGE_CLOUD_URL) || '';
   state.cloudToken = localStorage.getItem(STORAGE_CLOUD_TOKEN) || '';
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const requestedMode = urlParams.get('mode');
   const sameOriginHasApi = await detectSameOriginBackend();
   if (sameOriginHasApi) {
     if (!state.cloudUrl) state.cloudUrl = window.location.origin;
     els.cloudUrlInput.value = state.cloudUrl;
-    // 在云端服务器直接访问时默认切到云端相册
-    state.source = 'cloud';
+    state.source = requestedMode === 'local' ? 'local' : 'cloud';
     if (state.cloudToken) {
       await fetchCloudList(true);
     }
   } else {
     els.cloudUrlInput.value = state.cloudUrl || 'https://photo.dihong.wang';
+    if (requestedMode === 'cloud') state.source = 'cloud';
   }
 
   document.querySelectorAll('.mode-btn').forEach((btn) => {

@@ -159,13 +159,69 @@ const APPS = [
   }
 ];
 
+const PRIVATE_APPS = [
+  {
+    id: 'files',
+    name: '服务器文件管理器',
+    subtitle: '手机浏览云服务器目录、上传与预览',
+    iconClass: 'icon-files',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 7h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path>
+      </svg>
+    `,
+    category: '私密',
+    version: 'v1.0',
+    runtime: '加密鉴权',
+    platform: '手机资源管理器',
+    tags: ['文件管理', '网盘', '系统状态'],
+    url: './apps/files/index.html',
+    description: '专为手机打造的云服务器资源管理器，支持浏览个人数据区、网站目录与全盘只读浏览，在线预览图片和文本日志，并可随时上传下载文件。',
+    features: [
+      '「个人数据」区支持上传任意文件（最大 100MB）、新建文件夹、下载与删除',
+      '「网站目录」与「全盘 /」严格只读浏览，防止手机误删系统文件',
+      '支持图片全屏预览与代码/日志/配置文本在线阅读',
+      '顶部实时监控服务器磁盘剩余空间、内存占用与 CPU 负载'
+    ]
+  },
+  {
+    id: 'cloud-album',
+    name: '云端私人相册',
+    subtitle: '直连阿里云 200M 缩略图与原图库',
+    iconClass: 'icon-cloud-album',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+      </svg>
+    `,
+    category: '私密',
+    version: 'v1.1',
+    runtime: 'WebP 缩略图',
+    platform: '云端同步',
+    tags: ['云相册', '原图备份', '免密直达'],
+    url: './apps/album/index.html?mode=cloud',
+    description: '已通过加密口令解锁，点击即可免二次登录直达你的阿里云端私人相册，自动生成 480px WebP 缩略图并支持手机批量上传原图。',
+    features: [
+      '与加密菜单共享登录凭证，解锁后一键免密进入',
+      '服务端自动 EXIF 纠偏并生成高速 WebP 缩略图',
+      '手机端批量上传原图、云端收藏与删除实时同步',
+      '照片保存在独立隔离数据目录，未登录外人完全无法访问'
+    ]
+  }
+];
+
 const TAB_TITLES = {
   today: '探索',
   apps: '应用',
-  search: '搜索'
+  search: '搜索',
+  private: '私密'
 };
 
+const STORAGE_CLOUD_URL = 'dihong_album_cloud_url';
+const STORAGE_CLOUD_TOKEN = 'dihong_album_cloud_token';
+
 let activeCategory = '全部';
+let vaultUnlocked = false;
 
 function formatChineseDate() {
   const now = new Date();
@@ -288,7 +344,136 @@ function switchTab(tabName) {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
   document.getElementById('header-title').textContent = TAB_TITLES[tabName] || '探索';
+  if (tabName === 'private') {
+    refreshVaultState();
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function getVaultApiBase() {
+  const saved = localStorage.getItem(STORAGE_CLOUD_URL);
+  return (saved || window.location.origin).replace(/\/+$/, '');
+}
+
+function formatGb(bytes) {
+  if (!bytes || bytes <= 0) return '0 GB';
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function renderPrivateApps() {
+  const container = document.getElementById('private-apps-list');
+  if (!container) return;
+  container.innerHTML = '';
+  PRIVATE_APPS.forEach((app) => container.appendChild(createAppRow(app)));
+}
+
+async function loadVaultStats(token) {
+  const bar = document.getElementById('vault-server-bar');
+  if (!bar) return;
+  try {
+    const res = await fetch(`${getVaultApiBase()}/api/system/stats`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error();
+    const s = await res.json();
+    bar.innerHTML = `
+      <div class="status-tile">
+        <div class="status-tile-label">硬盘剩余</div>
+        <div class="status-tile-val">${formatGb(s.disk?.avail)}</div>
+      </div>
+      <div class="status-tile">
+        <div class="status-tile-label">内存占用</div>
+        <div class="status-tile-val">${s.mem?.percent ?? 0}%</div>
+      </div>
+      <div class="status-tile">
+        <div class="status-tile-label">云端照片</div>
+        <div class="status-tile-val">${s.photosCount ?? 0} 张</div>
+      </div>
+    `;
+    bar.classList.remove('hidden');
+  } catch {
+    bar.classList.add('hidden');
+  }
+}
+
+function updateVaultUI(unlocked) {
+  vaultUnlocked = unlocked;
+  const lockedEl = document.getElementById('private-locked');
+  const unlockedEl = document.getElementById('private-unlocked');
+  if (!lockedEl || !unlockedEl) return;
+  lockedEl.classList.toggle('hidden', unlocked);
+  unlockedEl.classList.toggle('hidden', !unlocked);
+  if (unlocked) {
+    renderPrivateApps();
+  }
+}
+
+async function refreshVaultState() {
+  const token = localStorage.getItem(STORAGE_CLOUD_TOKEN) || '';
+  if (!token) {
+    updateVaultUI(false);
+    return;
+  }
+  try {
+    const res = await fetch(`${getVaultApiBase()}/api/auth/verify`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) {
+      localStorage.removeItem(STORAGE_CLOUD_TOKEN);
+      updateVaultUI(false);
+      return;
+    }
+    updateVaultUI(true);
+    loadVaultStats(token);
+  } catch {
+    updateVaultUI(false);
+  }
+}
+
+function initVault() {
+  const form = document.getElementById('vault-form');
+  const passInput = document.getElementById('vault-password');
+  const errEl = document.getElementById('vault-error');
+  const submitBtn = document.getElementById('vault-submit');
+  const lockBtn = document.getElementById('btn-vault-lock');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errEl.classList.add('hidden');
+    submitBtn.disabled = true;
+    submitBtn.textContent = '正在验证...';
+    try {
+      const base = getVaultApiBase();
+      const res = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: passInput.value })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        throw new Error(data.error || '口令验证失败');
+      }
+      localStorage.setItem(STORAGE_CLOUD_URL, base);
+      localStorage.setItem(STORAGE_CLOUD_TOKEN, data.token);
+      passInput.value = '';
+      updateVaultUI(true);
+      loadVaultStats(data.token);
+    } catch (err) {
+      errEl.textContent = err.message || '无法连接验证接口';
+      errEl.classList.remove('hidden');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '解锁私密菜单';
+    }
+  });
+
+  if (lockBtn) {
+    lockBtn.addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_CLOUD_TOKEN);
+      updateVaultUI(false);
+    });
+  }
 }
 
 function openDetailSheet(app) {
@@ -393,6 +578,8 @@ function init() {
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) closeDetailSheet();
   });
+
+  initVault();
 }
 
 document.addEventListener('DOMContentLoaded', init);

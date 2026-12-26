@@ -3,8 +3,13 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { WebSocketServer } from 'ws';
+
+const execFileAsync = promisify(execFile);
 
 const PORT = Number(process.env.PORT || 80);
 const DATA_DIR = process.env.DATA_DIR || '/var/lib/dihong-hub';
@@ -12,10 +17,18 @@ const STATIC_DIR = process.env.STATIC_DIR || '/var/www/dihong-store';
 const HUB_PASSWORD = process.env.HUB_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB per photo
+const MAX_FILE_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB per general file
 
 const PHOTOS_DIR = path.join(DATA_DIR, 'photos');
 const THUMBS_DIR = path.join(DATA_DIR, 'thumbs');
+const FILES_DIR = path.join(DATA_DIR, 'files');
 const META_FILE = path.join(DATA_DIR, 'meta.json');
+
+const FILE_SCOPES = {
+  data: { root: DATA_DIR, writable: true, label: '个人数据' },
+  web: { root: STATIC_DIR, writable: false, label: '网站目录' },
+  root: { root: '/', writable: false, label: '全盘只读' }
+};
 
 if (!HUB_PASSWORD) {
   console.error('ERROR: HUB_PASSWORD environment variable must be set.');
@@ -24,6 +37,7 @@ if (!HUB_PASSWORD) {
 
 await fsp.mkdir(PHOTOS_DIR, { recursive: true });
 await fsp.mkdir(THUMBS_DIR, { recursive: true });
+await fsp.mkdir(FILES_DIR, { recursive: true });
 
 // ===================== 元数据加载与持久化 =====================
 let photosMeta = [];
@@ -98,12 +112,52 @@ function extractToken(req, urlObj) {
 }
 
 // ===================== HTTP 辅助 =====================
+function resolveScopedPath(scopeKey, relPath) {
+  const scope = FILE_SCOPES[scopeKey] || FILE_SCOPES.data;
+  const rootAbs = path.resolve(scope.root);
+  const cleaned = String(relPath || '/').replace(/\\/g, '/').replace(/^\/+/, '');
+  const targetAbs = path.resolve(rootAbs, cleaned);
+  if (rootAbs !== '/' && targetAbs !== rootAbs && !targetAbs.startsWith(rootAbs + path.sep)) {
+    throw Object.assign(new Error('非法路径访问'), { status: 403 });
+  }
+  const normalizedRel = rootAbs === '/'
+    ? targetAbs
+    : '/' + path.relative(rootAbs, targetAbs).replace(/\\/g, '/');
+  return {
+    scope,
+    rootAbs,
+    targetAbs,
+    relPath: normalizedRel === '/.' || normalizedRel === '' ? '/' : normalizedRel
+  };
+}
+
+const TEXT_EXTS = new Set([
+  '.txt', '.md', '.json', '.js', '.mjs', '.cjs', '.ts', '.css', '.html', '.htm',
+  '.xml', '.yml', '.yaml', '.ini', '.conf', '.cfg', '.sh', '.env', '.log', '.py', '.csv', '.service'
+]);
+const IMG_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.svg', '.avif']);
+
+async function getDiskStats() {
+  try {
+    const { stdout } = await execFileAsync('df', ['-B1', '/']);
+    const lines = stdout.trim().split('\n');
+    if (lines.length >= 2) {
+      const cols = lines[1].trim().split(/\s+/);
+      const total = Number(cols[1]) || 0;
+      const used = Number(cols[2]) || 0;
+      const avail = Number(cols[3]) || 0;
+      return { total, used, avail, percent: total > 0 ? Math.round((used / total) * 100) : 0 };
+    }
+  } catch {}
+  return { total: 0, used: 0, avail: 0, percent: 0 };
+}
+
 function setCors(req, res) {
   const origin = req.headers.origin || '*';
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Filename, X-Last-Modified');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Filename, X-Last-Modified, X-Target-Dir, X-Scope');
   res.setHeader('Access-Control-Max-Age', '86400');
 }
 
@@ -391,6 +445,195 @@ const server = http.createServer(async (req, res) => {
       }
 
       return sendJson(res, 404, { error: 'Unknown album endpoint' });
+    }
+
+    // 校验 Token 状态
+    if (pathname === '/api/auth/verify' && req.method === 'GET') {
+      const token = extractToken(req, urlObj);
+      if (!verifyToken(token)) {
+        return sendJson(res, 401, { ok: false, error: '未登录或口令已失效' });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // 系统资源状态（需鉴权）
+    if (pathname === '/api/system/stats' && req.method === 'GET') {
+      const token = extractToken(req, urlObj);
+      if (!verifyToken(token)) {
+        return sendJson(res, 401, { error: '未登录或口令已失效' });
+      }
+      const disk = await getDiskStats();
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      return sendJson(res, 200, {
+        ok: true,
+        hostname: os.hostname(),
+        cpus: os.cpus().length,
+        load1: Number((os.loadavg()[0] || 0).toFixed(2)),
+        uptimeSec: Math.round(os.uptime()),
+        mem: {
+          total: totalMem,
+          used: totalMem - freeMem,
+          percent: totalMem > 0 ? Math.round(((totalMem - freeMem) / totalMem) * 100) : 0
+        },
+        disk,
+        photosCount: photosMeta.length
+      });
+    }
+
+    // 服务器文件管理器 API（全部强制 Token 鉴权）
+    if (pathname === '/api/files' || pathname.startsWith('/api/files/')) {
+      const token = extractToken(req, urlObj);
+      if (!verifyToken(token)) {
+        return sendJson(res, 401, { error: '未登录或口令已失效' });
+      }
+
+      if (pathname === '/api/files/list' && req.method === 'GET') {
+        const scopeKey = urlObj.searchParams.get('scope') || 'data';
+        const reqPath = urlObj.searchParams.get('path') || '/';
+        const resolved = resolveScopedPath(scopeKey, reqPath);
+        const dirents = await fsp.readdir(resolved.targetAbs, { withFileTypes: true });
+        const entries = [];
+        for (const d of dirents) {
+          const full = path.join(resolved.targetAbs, d.name);
+          let size = 0;
+          let mtime = 0;
+          let isDir = d.isDirectory();
+          try {
+            const st = await fsp.lstat(full);
+            size = st.size || 0;
+            mtime = st.mtimeMs || 0;
+            if (st.isSymbolicLink()) {
+              try {
+                const realSt = await fsp.stat(full);
+                isDir = realSt.isDirectory();
+                size = realSt.size || size;
+              } catch {}
+            }
+          } catch {}
+          const ext = path.extname(d.name).toLowerCase();
+          entries.push({
+            name: d.name,
+            isDir,
+            size,
+            mtime,
+            ext,
+            kind: isDir ? 'dir' : IMG_EXTS.has(ext) ? 'image' : TEXT_EXTS.has(ext) ? 'text' : 'file'
+          });
+        }
+        entries.sort((a, b) => {
+          if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+          return a.name.localeCompare(b.name, 'zh-CN');
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          scope: scopeKey,
+          writable: resolved.scope.writable,
+          path: resolved.relPath,
+          entries
+        });
+      }
+
+      if (pathname === '/api/files/read' && req.method === 'GET') {
+        const scopeKey = urlObj.searchParams.get('scope') || 'data';
+        const reqPath = urlObj.searchParams.get('path') || '/';
+        const resolved = resolveScopedPath(scopeKey, reqPath);
+        const st = await fsp.stat(resolved.targetAbs);
+        if (st.isDirectory()) return sendJson(res, 400, { error: '不能直接读取文件夹' });
+        const maxPreview = 256 * 1024;
+        const fh = await fsp.open(resolved.targetAbs, 'r');
+        try {
+          const readLen = Math.min(st.size, maxPreview);
+          const buf = Buffer.alloc(readLen);
+          await fh.read(buf, 0, readLen, 0);
+          return sendJson(res, 200, {
+            ok: true,
+            name: path.basename(resolved.targetAbs),
+            size: st.size,
+            truncated: st.size > maxPreview,
+            content: buf.toString('utf8')
+          });
+        } finally {
+          await fh.close();
+        }
+      }
+
+      if (pathname === '/api/files/download' && req.method === 'GET') {
+        const scopeKey = urlObj.searchParams.get('scope') || 'data';
+        const reqPath = urlObj.searchParams.get('path') || '/';
+        const inline = urlObj.searchParams.get('inline') === '1';
+        const resolved = resolveScopedPath(scopeKey, reqPath);
+        const st = await fsp.stat(resolved.targetAbs);
+        if (st.isDirectory()) return sendJson(res, 400, { error: '不能直接下载文件夹' });
+        const fileName = path.basename(resolved.targetAbs);
+        const ext = path.extname(fileName).toLowerCase();
+        const headers = {
+          'Content-Type': mimeFromExt(ext),
+          'Content-Length': st.size,
+          'Cache-Control': 'private, max-age=300'
+        };
+        if (!inline) {
+          headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+        }
+        res.writeHead(200, headers);
+        fs.createReadStream(resolved.targetAbs).pipe(res);
+        return;
+      }
+
+      if (pathname === '/api/files/mkdir' && req.method === 'POST') {
+        const raw = await readBodyBuffer(req, 8 * 1024);
+        let body = {};
+        try { body = JSON.parse(raw.toString('utf8')); } catch {}
+        const scopeKey = body.scope || 'data';
+        const resolvedParent = resolveScopedPath(scopeKey, body.path || '/');
+        if (!resolvedParent.scope.writable) {
+          return sendJson(res, 403, { error: '当前目录为只读模式，仅允许在「个人数据」区创建' });
+        }
+        const dirName = sanitizeFilename(body.name || '');
+        if (!dirName || dirName === '.' || dirName === '..') {
+          return sendJson(res, 400, { error: '文件夹名称无效' });
+        }
+        const target = path.join(resolvedParent.targetAbs, dirName);
+        await fsp.mkdir(target, { recursive: true });
+        return sendJson(res, 200, { ok: true, name: dirName });
+      }
+
+      if (pathname === '/api/files/upload' && req.method === 'POST') {
+        const scopeKey = String(req.headers['x-scope'] || 'data');
+        const targetDirHeader = (() => {
+          try { return decodeURIComponent(String(req.headers['x-target-dir'] || '/')); } catch { return '/'; }
+        })();
+        const resolvedDir = resolveScopedPath(scopeKey, targetDirHeader);
+        if (!resolvedDir.scope.writable) {
+          return sendJson(res, 403, { error: '当前目录为只读模式，仅允许上传到「个人数据」区' });
+        }
+        const buf = await readBodyBuffer(req, MAX_FILE_UPLOAD_BYTES);
+        const fileName = sanitizeFilename(req.headers['x-filename']);
+        const targetFile = path.join(resolvedDir.targetAbs, fileName);
+        await fsp.writeFile(targetFile, buf);
+        return sendJson(res, 200, { ok: true, name: fileName, size: buf.length });
+      }
+
+      if (pathname === '/api/files' && req.method === 'DELETE') {
+        const scopeKey = urlObj.searchParams.get('scope') || 'data';
+        const reqPath = urlObj.searchParams.get('path') || '/';
+        const resolved = resolveScopedPath(scopeKey, reqPath);
+        if (!resolved.scope.writable) {
+          return sendJson(res, 403, { error: '只读目录禁止删除' });
+        }
+        if (resolved.targetAbs === resolved.rootAbs) {
+          return sendJson(res, 400, { error: '不能删除根目录' });
+        }
+        // 保护相册核心索引与核心目录不被误删
+        const protectedPaths = new Set([PHOTOS_DIR, THUMBS_DIR, META_FILE]);
+        if (protectedPaths.has(resolved.targetAbs)) {
+          return sendJson(res, 403, { error: '为保护云相册数据，请到「云端相册」中删除照片' });
+        }
+        await fsp.rm(resolved.targetAbs, { recursive: true, force: true });
+        return sendJson(res, 200, { ok: true });
+      }
+
+      return sendJson(res, 404, { error: 'Unknown files endpoint' });
     }
 
     // 静态托管私人应用商店页面

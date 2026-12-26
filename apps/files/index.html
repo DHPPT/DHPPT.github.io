@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f2f2f7">
+  <title>文件管理器 · 私人应用商店</title>
+  <link rel="stylesheet" href="files.css">
+</head>
+<body>
+  <div class="files-app">
+    <header class="nav-bar">
+      <a class="back-btn" href="../../index.html">
+        <span class="back-chevron">‹</span>
+        <span>商店</span>
+      </a>
+      <div class="nav-center">
+        <div class="nav-title">文件管理器</div>
+        <div id="nav-sub" class="nav-sub">阿里云服务器</div>
+      </div>
+      <button id="btn-refresh" class="nav-action hidden" type="button">刷新</button>
+    </header>
+
+    <!-- 未解锁登录框 -->
+    <section id="auth-card" class="auth-card hidden">
+      <div class="auth-icon">🔒</div>
+      <h2 class="auth-title">加密文件管理器</h2>
+      <p class="auth-desc">需要输入私人访问口令后方可浏览和管理云服务器上的文件。</p>
+      <form id="auth-form" class="auth-form">
+        <input id="auth-pass" class="auth-input" type="password" placeholder="输入访问口令" required>
+        <div id="auth-err" class="auth-err hidden"></div>
+        <button id="auth-submit" class="btn-primary" type="submit">解锁进入</button>
+      </form>
+    </section>
+
+    <!-- 主内容区 -->
+    <main id="main-area" class="hidden">
+      <!-- 服务器状态条 -->
+      <section id="stats-bar" class="stats-bar"></section>
+
+      <!-- 目录空间切换 -->
+      <section class="scope-bar">
+        <button class="scope-btn active" type="button" data-scope="data">个人数据</button>
+        <button class="scope-btn" type="button" data-scope="web">网站目录</button>
+        <button class="scope-btn" type="button" data-scope="root">全盘 /</button>
+      </section>
+
+      <!-- 路径面包屑与返回上级 -->
+      <section class="path-bar">
+        <button id="btn-up" class="up-btn" type="button">↑ 上级</button>
+        <div id="breadcrumb" class="breadcrumb">/</div>
+        <span id="rw-badge" class="rw-badge">可读写</span>
+      </section>
+
+      <!-- 写入操作区（仅个人数据区显示） -->
+      <input id="file-upload-input" type="file" multiple hidden>
+      <section id="write-bar" class="write-bar">
+        <button id="btn-upload" class="btn-primary" type="button">上传文件到当前目录</button>
+        <button id="btn-mkdir" class="btn-secondary" type="button">新建文件夹</button>
+      </section>
+
+      <!-- 上传进度 -->
+      <section id="upload-box" class="upload-box hidden">
+        <div class="upload-head">
+          <span id="upload-text">正在上传...</span>
+          <span id="upload-pct">0%</span>
+        </div>
+        <div class="upload-track">
+          <div id="upload-fill" class="upload-fill"></div>
+        </div>
+      </section>
+
+      <!-- 文件列表 -->
+      <section id="file-list" class="file-list"></section>
+    </main>
+  </div>
+
+  <!-- 预览弹窗（文本 / 图片） -->
+  <div id="preview-modal" class="preview-modal hidden" aria-hidden="true">
+    <div class="preview-header">
+      <button id="preview-close" class="preview-btn" type="button">关闭</button>
+      <div id="preview-title" class="preview-title">预览</div>
+      <a id="preview-download" class="preview-btn right" href="#" target="_blank" rel="noopener">下载</a>
+    </div>
+    <div id="preview-body" class="preview-body"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="files.js"></script>
+</body>
+</html>

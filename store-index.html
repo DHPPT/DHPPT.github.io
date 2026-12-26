@@ -76,7 +76,44 @@
       </section>
     </main>
 
-    <!-- 底部 iOS 毛玻璃导航栏 -->
+    <!-- Tab 4: Private 加密菜单页 -->
+    <main id="view-private" class="store-main">
+      <section id="private-locked" class="section-block">
+        <div class="vault-card">
+          <div class="vault-lock-badge">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+              <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+            </svg>
+          </div>
+          <h2 class="vault-title">加密私密空间</h2>
+          <p class="vault-desc">输入访问口令解锁你的私人云相册、服务器文件管理器与系统状态监控。</p>
+          <form id="vault-form" class="vault-form">
+            <input
+              id="vault-password"
+              class="vault-input"
+              type="password"
+              placeholder="输入访问口令"
+              autocomplete="current-password"
+              required
+            >
+            <div id="vault-error" class="vault-error hidden"></div>
+            <button id="vault-submit" class="open-pill open-pill-primary" type="submit">解锁私密菜单</button>
+          </form>
+        </div>
+      </section>
+
+      <section id="private-unlocked" class="section-block hidden">
+        <div class="section-head">
+          <h2 class="section-title">私密应用</h2>
+          <button id="btn-vault-lock" class="section-link danger-link" type="button">立即上锁</button>
+        </div>
+        <div id="vault-server-bar" class="server-status-bar hidden"></div>
+        <div id="private-apps-list" class="app-list-card"></div>
+      </section>
+    </main>
+
+    <!-- 底部 iOS 毛玻璃导航栏（4 入口：探索 / 应用 / 搜索 / 私密） -->
     <nav class="tab-bar" aria-label="主导航">
       <button class="tab-item active" type="button" data-tab="today">
         <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -102,6 +139,13 @@
           <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
         </svg>
         <span>搜索</span>
+      </button>
+      <button class="tab-item" type="button" data-tab="private">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </svg>
+        <span>私密</span>
       </button>
     </nav>
   </div>

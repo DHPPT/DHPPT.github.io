@@ -489,6 +489,14 @@ button {
   background: linear-gradient(145deg, #10b981 0%, #0ea5e9 100%);
 }
 
+.icon-files {
+  background: linear-gradient(145deg, #0ea5e9 0%, #0284c7 100%);
+}
+
+.icon-cloud-album {
+  background: linear-gradient(145deg, #6366f1 0%, #ec4899 100%);
+}
+
 .open-pill {
   flex-shrink: 0;
   min-width: 72px;
@@ -843,6 +851,102 @@ button {
 
 .hidden {
   display: none !important;
+}
+
+/* 加密私密菜单 */
+.vault-card {
+  padding: 34px 22px 28px;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--list-shadow);
+  text-align: center;
+}
+
+.vault-lock-badge {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 16px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #1e293b 0%, #0f172a 100%);
+  color: #38bdf8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.22);
+}
+
+.vault-title {
+  margin: 0 0 8px;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.vault-desc {
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.vault-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vault-input {
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 1px solid var(--separator);
+  background: var(--bg);
+  color: var(--text-primary);
+  font-size: 16px;
+  text-align: center;
+  outline: none;
+}
+
+.vault-input:focus {
+  border-color: var(--accent);
+}
+
+.vault-error {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: #ff3b30;
+  background: rgba(255, 59, 48, 0.1);
+}
+
+.danger-link {
+  color: #ff3b30;
+}
+
+.server-status-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.status-tile {
+  padding: 12px 10px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--list-shadow);
+  text-align: center;
+}
+
+.status-tile-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.status-tile-val {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 @keyframes fadeIn {
