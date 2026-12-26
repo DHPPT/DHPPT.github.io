@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f2f2f7">
+  <title>建筑设计 · 私人应用商店</title>
+  <style>
+    :root {
+      --bg: #f2f2f7;
+      --surface: #ffffff;
+      --surface-secondary: #e5e5ea;
+      --nav-bg: rgba(249, 249, 251, 0.88);
+      --text-primary: #111114;
+      --text-secondary: #6e6e73;
+      --accent: #b45309;
+      --accent-soft: rgba(180, 83, 9, 0.12);
+      --separator: rgba(60, 60, 67, 0.14);
+    }
+
+    [data-theme="dark"] {
+      --bg: #000000;
+      --surface: #1c1c1e;
+      --surface-secondary: #2c2c2e;
+      --nav-bg: rgba(20, 20, 22, 0.88);
+      --text-primary: #f5f5f7;
+      --text-secondary: #98989d;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.16);
+      --separator: rgba(255, 255, 255, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      border: none;
+      background: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    .arch-app {
+      max-width: 720px;
+      margin: 0 auto;
+      min-height: 100vh;
+      padding-bottom: calc(40px + env(safe-area-inset-bottom));
+    }
+
+    .nav-bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: grid;
+      grid-template-columns: 84px 1fr 84px;
+      align-items: center;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      background: var(--nav-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 0.5px solid var(--separator);
+    }
+
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      color: #007aff;
+      font-size: 16px;
+      font-weight: 500;
+    }
+
+    .back-chevron {
+      font-size: 26px;
+      line-height: 1;
+      margin-top: -2px;
+    }
+
+    .nav-center {
+      text-align: center;
+    }
+
+    .nav-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .nav-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .status-pill {
+      justify-self: end;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .container {
+      padding: 16px 18px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* 概念主视觉卡片 */
+    .concept-hero {
+      border-radius: 22px;
+      padding: 24px 20px;
+      color: #ffffff;
+      background:
+        radial-gradient(circle at 82% 20%, rgba(251, 191, 36, 0.28) 0%, transparent 45%),
+        radial-gradient(circle at 18% 85%, rgba(45, 212, 191, 0.22) 0%, transparent 48%),
+        linear-gradient(145deg, #1c1917 0%, #292524 48%, #451a03 100%);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.2);
+    }
+
+    .hero-eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: rgba(253, 230, 138, 0.88);
+      margin-bottom: 8px;
+    }
+
+    .hero-h1 {
+      margin: 0 0 10px;
+      font-size: 26px;
+      font-weight: 800;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .hero-p {
+      margin: 0 0 18px;
+      font-size: 14px;
+      line-height: 1.65;
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    .blueprint-box {
+      border-radius: 16px;
+      padding: 18px 14px;
+      background: rgba(12, 10, 9, 0.45);
+      border: 1px solid rgba(253, 230, 138, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 风格预设概念预览 */
+    .card {
+      padding: 18px 16px;
+      border-radius: 18px;
+      background: var(--surface);
+      border: 0.5px solid var(--separator);
+    }
+
+    .card-title {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .style-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .style-pill {
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: var(--bg);
+      border: 0.5px solid var(--separator);
+    }
+
+    .style-pill.active {
+      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .style-preview-desc {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--text-secondary);
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--bg);
+    }
+
+    /* 规划流程步骤 */
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .step-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    .step-desc {
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .back-home-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 46px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+      background: #007aff;
+    }
+  </style>
+</head>
+<body>
+  <div class="arch-app">
+    <header class="nav-bar">
+      <a class="back-btn" href="../../index.html">
+        <span class="back-chevron">‹</span>
+        <span>商店</span>
+      </a>
+      <div class="nav-center">
+        <div class="nav-title">建筑设计</div>
+        <div class="nav-sub">实景概念效果图</div>
+      </div>
+      <span class="status-pill">筹备中</span>
+    </header>
+
+    <main class="container">
+      <section class="concept-hero">
+        <div class="hero-eyebrow">Architecture Concept Studio · 即将上线</div>
+        <h1 class="hero-h1">拍下周边环境<br>预见未来理想居所</h1>
+        <p class="hero-p">
+          基于手机实拍地块与周边自然景观，一键融合生成多风格房屋外观概念效果图，支持沉浸式画廊对比、日夜光影切换与方案收藏。
+        </p>
+        <div class="blueprint-box">
+          <svg width="240" height="106" viewBox="0 0 240 106" fill="none">
+            <line x1="16" y1="88" x2="224" y2="88" stroke="rgba(253,230,138,0.45)" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path d="M36 88 L36 46 L114 24 L114 88" stroke="#fde68a" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M114 42 L204 42 L204 88" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>
+            <rect x="52" y="54" width="44" height="22" rx="2" stroke="rgba(255,255,255,0.75)" stroke-width="1.5" fill="rgba(56,189,248,0.16)"/>
+            <rect x="130" y="52" width="56" height="36" rx="2" stroke="rgba(255,255,255,0.75)" stroke-width="1.5" fill="rgba(251,191,36,0.16)"/>
+            <line x1="158" y1="52" x2="158" y2="88" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+            <circle cx="192" cy="20" r="8" stroke="#fbbf24" stroke-width="1.6" fill="rgba(251,191,36,0.2)"/>
+          </svg>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">预设概念风格方向</h2>
+        <div id="style-pills" class="style-pills">
+          <button class="style-pill active" type="button" data-style="minimal">现代极简</button>
+          <button class="style-pill" type="button" data-style="wabi">侘寂原木</button>
+          <button class="style-pill" type="button" data-style="courtyard">新中式合院</button>
+          <button class="style-pill" type="button" data-style="glass">山野玻璃屋</button>
+        </div>
+        <p id="style-desc" class="style-preview-desc"></p>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">规划中的核心体验</h2>
+        <div class="steps">
+          <div class="step-row">
+            <div class="step-num">01</div>
+            <div>
+              <div class="step-title">实地环境拍摄与导入</div>
+              <div class="step-desc">手机直接拍摄地块、老宅或周边山林庭院照片，作为建筑生成与融合的真实场地背景。</div>
+            </div>
+          </div>
+          <div class="step-row">
+            <div class="step-num">02</div>
+            <div>
+              <div class="step-title">概念参数与风格融合</div>
+              <div class="step-desc">自由组合层数、屋顶形式、立面材质（清水混凝土 / 原木 / 白墙黛瓦）与清晨/黄昏光影。</div>
+            </div>
+          </div>
+          <div class="step-row">
+            <div class="step-num">03</div>
+            <div>
+              <div class="step-title">效果图画廊与前后对比</div>
+              <div class="step-desc">支持多组概念效果图高清缩放浏览、滑动对比原始地块与建成效果，并沉淀专属灵感方案库。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <a class="back-home-btn" href="../../index.html">返回私人应用商店</a>
+    </main>
+  </div>
+
+  <script>
+    const saved = localStorage.getItem('private_store_theme');
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const theme = saved || (prefersDark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
+
+    const STYLE_TEXTS = {
+      minimal: '【现代极简】干净的几何体块、大面积落地窗与悬挑屋檐，搭配浅灰真石漆或清水混凝土，突出通透采光与周边景观的对话。',
+      wabi: '【侘寂原木】温润肌理微水泥外墙结合自然原木格栅与暖色庭院灯光，强调松弛、低饱和度与自然融为一体的度假居住感。',
+      courtyard: '【新中式合院】白墙黛瓦、坡屋顶与现代大玻璃幕墙结合，围合出静谧内庭院与连廊空间，兼顾传统气韵与当代舒适度。',
+      glass: '【山野玻璃屋】轻钢与全景低反玻璃结构，最大化引入山景、林木与天光，适合郊野露台、观景民宿或坡地独栋概念探索。'
+    };
+
+    const descEl = document.getElementById('style-desc');
+    descEl.textContent = STYLE_TEXTS.minimal;
+
+    document.querySelectorAll('.style-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.style-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        descEl.textContent = STYLE_TEXTS[btn.dataset.style] || '';
+      });
+    });
+  </script>
+</body>
+</html>

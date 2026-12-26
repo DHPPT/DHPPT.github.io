@@ -196,6 +196,47 @@ const APPS = [
       '支持任何人免口令上传、下载、图片预览与一键删除释放空间',
       '物理隔离独立目录，强制安全下载头，不影响私人相册与系统文件'
     ]
+  },
+  {
+    id: 'arch-design',
+    name: '建筑设计',
+    subtitle: '实景环境拍摄 · 房屋概念效果图浏览',
+    eyebrow: '建筑灵感 · 概念占位',
+    heroTitle: '拍下周边环境\n预见未来理想居所',
+    heroBgClass: 'hero-bg-arch',
+    iconClass: 'icon-arch',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 20h18"></path>
+        <path d="M5 20V10l7-5 7 5v10"></path>
+        <path d="M9 20v-6h6v6"></path>
+      </svg>
+    `,
+    heroArtHtml: `
+      <div class="art-arch-stage">
+        <svg width="144" height="78" viewBox="0 0 144 78" fill="none">
+          <line x1="10" y1="66" x2="134" y2="66" stroke="rgba(253,230,138,0.45)" stroke-width="1.2" stroke-dasharray="3 3"/>
+          <path d="M22 66V34L70 16V66" stroke="#fde68a" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M70 32H122V66" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>
+          <rect x="33" y="40" width="26" height="14" rx="1.5" stroke="#ffffff" stroke-opacity="0.78" fill="rgba(56,189,248,0.2)"/>
+          <rect x="81" y="40" width="30" height="26" rx="1.5" stroke="#ffffff" stroke-opacity="0.78" fill="rgba(251,191,36,0.2)"/>
+          <circle cx="114" cy="16" r="5" stroke="#fbbf24" stroke-width="1.4" fill="rgba(251,191,36,0.25)"/>
+        </svg>
+      </div>
+    `,
+    category: '设计',
+    version: 'v0.1 概念版',
+    runtime: '实景融合 · 筹备中',
+    platform: '拍照 / 方案浏览',
+    tags: ['建筑设计', '实景生图', '效果图'],
+    url: './apps/arch-design/index.html',
+    description: '面向自建房、庭院改造与建筑概念探索的移动端设计工具。通过手机拍摄真实地块与周边自然环境，结合建筑风格、材质与光影偏好生成融合场地环境的房屋外观效果图，并支持多方案对比浏览与收藏。',
+    features: [
+      '手机实地拍摄地块与周边环境，作为建筑融合生成的真实场地底图',
+      '支持现代极简、侘寂原木、新中式合院、山野玻璃屋等多种风格概念',
+      '多方案高清效果图沉浸式浏览、实景前后对比与日夜光影切换',
+      '支持沉淀个人灵感方案库，方便后续深化设计与沟通落地'
+    ]
   }
 ];
 

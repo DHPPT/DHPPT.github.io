@@ -229,6 +229,13 @@ button {
     linear-gradient(145deg, #0c4a6e 0%, #1d4ed8 52%, #7c2d12 100%);
 }
 
+.hero-bg-arch {
+  background:
+    radial-gradient(circle at 80% 22%, rgba(251, 191, 36, 0.34) 0%, transparent 46%),
+    radial-gradient(circle at 20% 80%, rgba(45, 212, 191, 0.24) 0%, transparent 48%),
+    linear-gradient(145deg, #1c1917 0%, #292524 50%, #78350f 100%);
+}
+
 .hero-top {
   padding: 20px 20px 0;
   position: relative;
@@ -461,6 +468,19 @@ button {
   letter-spacing: 0.06em;
 }
 
+.art-arch-stage {
+  width: 176px;
+  height: 108px;
+  border-radius: 18px;
+  background: rgba(12, 10, 9, 0.45);
+  border: 1px solid rgba(253, 230, 138, 0.36);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.3);
+}
+
 .hero-footer {
   display: flex;
   align-items: center;
@@ -546,6 +566,10 @@ button {
 
 .icon-transfer {
   background: linear-gradient(145deg, #f59e0b 0%, #0ea5e9 100%);
+}
+
+.icon-arch {
+  background: linear-gradient(145deg, #d97706 0%, #44403c 100%);
 }
 
 .open-pill {
