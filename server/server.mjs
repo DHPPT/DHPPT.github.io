@@ -124,9 +124,18 @@ function hasChinese(str) {
   return /[\u4e00-\u9fa5]/.test(String(str || ''));
 }
 
+function isPrimarilyChinese(str) {
+  const s = String(str || '');
+  const zhCount = (s.match(/[\u4e00-\u9fa5]/g) || []).length;
+  const enCount = (s.match(/[A-Za-z]/g) || []).length;
+  if (zhCount === 0) return false;
+  if (enCount < 16) return true;
+  return zhCount >= 6 && zhCount * 4 >= enCount;
+}
+
 async function translateEnToZh(text) {
   const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!cleaned || cleaned.length < 4 || hasChinese(cleaned)) return cleaned;
+  if (!cleaned || cleaned.length < 4 || isPrimarilyChinese(cleaned)) return cleaned;
   const key = cleaned.slice(0, 420);
   if (osTrCache.has(key)) {
     const val = osTrCache.get(key);
@@ -157,7 +166,7 @@ async function enrichItemsWithChinese(items) {
       item.autoTranslated = false;
       continue;
     }
-    if (hasChinese(s)) {
+    if (isPrimarilyChinese(s)) {
       item.summaryZh = s;
       item.autoTranslated = false;
       continue;
