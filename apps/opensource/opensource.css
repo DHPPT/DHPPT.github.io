@@ -169,6 +169,27 @@ a {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
+.control-right {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lang-mode-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(0, 122, 255, 0.12);
+}
+
+.lang-mode-btn.bilingual {
+  color: #ffffff;
+  background: var(--accent);
+}
+
 .orig-link {
   flex-shrink: 0;
   font-size: 12px;
@@ -305,6 +326,25 @@ a {
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.tr-badge {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: 1px;
+  color: var(--accent);
+  background: rgba(0, 122, 255, 0.12);
+}
+
+.repo-summary-orig {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 

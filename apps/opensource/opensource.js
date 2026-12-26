@@ -1,4 +1,5 @@
 const SAVED_KEY = 'dihong_opensource_saved_v1';
+const LANG_MODE_KEY = 'dihong_opensource_lang_mode_v1';
 
 const SOURCE_CONFIG = {
   hellogithub: {
@@ -40,6 +41,7 @@ const state = {
   loading: false,
   items: [],
   keyword: '',
+  langMode: 'zh', // 'zh' | 'bilingual'
   savedMap: {}
 };
 
@@ -126,7 +128,7 @@ function renderList() {
   const list = !q
     ? rawList
     : rawList.filter((it) => {
-        const hay = `${it.fullName} ${it.title} ${it.summary} ${it.lang} ${it.sourceLabel}`.toLowerCase();
+        const hay = `${it.fullName} ${it.title} ${it.summary} ${it.summaryZh || ''} ${it.lang} ${it.sourceLabel}`.toLowerCase();
         return hay.includes(q);
       });
 
@@ -143,6 +145,8 @@ function renderList() {
   list.forEach((item, idx) => {
     const isSaved = Boolean(state.savedMap[item.fullName]);
     const showDistinctTitle = item.title && item.title !== item.fullName;
+    const primarySummary = item.summaryZh || item.summary || '';
+    const showOrigEn = state.langMode === 'bilingual' && item.autoTranslated && item.summary && item.summary !== primarySummary;
     const card = document.createElement('article');
     card.className = 'repo-card';
 
@@ -157,7 +161,8 @@ function renderList() {
         </div>
         <button class="fav-btn ${isSaved ? 'saved' : ''}" type="button" aria-label="收藏">${isSaved ? '★' : '☆'}</button>
       </div>
-      ${item.summary ? `<p class="repo-summary">${escapeHtml(item.summary)}</p>` : ''}
+      ${primarySummary ? `<p class="repo-summary">${item.autoTranslated ? '<span class="tr-badge">译</span>' : ''}${escapeHtml(primarySummary)}</p>` : ''}
+      ${showOrigEn ? `<p class="repo-summary-orig">${escapeHtml(item.summary)}</p>` : ''}
       <div class="repo-footer">
         <div class="repo-meta">
           ${item.lang ? `<span class="lang-chip"><span class="lang-dot" style="background:${escapeHtml(item.langColor || '#3b82f6')}"></span>${escapeHtml(item.lang)}</span>` : ''}
@@ -242,6 +247,7 @@ function init() {
   els.navSub = document.getElementById('nav-sub');
   els.savedCount = document.getElementById('saved-count');
   els.subPills = document.getElementById('sub-pills');
+  els.btnLangMode = document.getElementById('btn-lang-mode');
   els.origSiteLink = document.getElementById('orig-site-link');
   els.filterInput = document.getElementById('filter-input');
   els.filterClear = document.getElementById('filter-clear');
@@ -249,6 +255,21 @@ function init() {
   els.loadMoreWrap = document.getElementById('load-more-wrap');
   els.btnLoadMore = document.getElementById('btn-load-more');
   els.toast = document.getElementById('toast');
+
+  const savedLang = localStorage.getItem(LANG_MODE_KEY);
+  state.langMode = savedLang === 'bilingual' ? 'bilingual' : 'zh';
+  const syncLangBtn = () => {
+    els.btnLangMode.textContent = state.langMode === 'bilingual' ? '双语' : '中文';
+    els.btnLangMode.classList.toggle('bilingual', state.langMode === 'bilingual');
+  };
+  syncLangBtn();
+  els.btnLangMode.addEventListener('click', () => {
+    state.langMode = state.langMode === 'bilingual' ? 'zh' : 'bilingual';
+    localStorage.setItem(LANG_MODE_KEY, state.langMode);
+    syncLangBtn();
+    showToast(state.langMode === 'bilingual' ? '已切换：中英双语对照' : '已切换：优先显示中文');
+    renderList();
+  });
 
   loadSaved();
 

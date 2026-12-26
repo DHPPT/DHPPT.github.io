@@ -26,6 +26,8 @@ const FILES_DIR = path.join(DATA_DIR, 'files');
 const TRANSFER_DIR = path.join(DATA_DIR, 'public-transfer');
 const TRANSFER_META_FILE = path.join(TRANSFER_DIR, '.transfer-meta.json');
 const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
+const OS_TR_CACHE_FILE = path.join(DATA_DIR, 'os-tr-cache.json');
+const MAX_OS_TR_CACHE = 2000;
 const MAX_TRANSFER_TOTAL_BYTES = 1024 * 1024 * 1024; // 严格 1 GB 总上限
 const MAX_ANALYTICS_IPS = 2000;
 const MAX_ANALYTICS_RECENT = 500;
@@ -81,6 +83,103 @@ function getTransferUsedBytes() {
 const OS_CACHE_TTL_MS = 30 * 60 * 1000;
 const osFeedCache = new Map();
 
+// 轻量英文->中文翻译缓存（落盘持久化，上限 2000 条，重复项目 0ms 命中）
+const osTrCache = new Map();
+try {
+  const rawTr = await fsp.readFile(OS_TR_CACHE_FILE, 'utf8');
+  const parsedTr = JSON.parse(rawTr);
+  if (parsedTr && typeof parsedTr === 'object') {
+    for (const [k, v] of Object.entries(parsedTr)) {
+      if (typeof v === 'string' && v.trim()) osTrCache.set(k, v);
+    }
+  }
+} catch {}
+
+let osTrDirty = false;
+let osTrTimer = null;
+let osTrWriteChain = Promise.resolve();
+
+function scheduleOsTrFlush() {
+  osTrDirty = true;
+  if (osTrTimer) return;
+  osTrTimer = setTimeout(() => {
+    osTrTimer = null;
+    if (!osTrDirty) return;
+    osTrDirty = false;
+    while (osTrCache.size > MAX_OS_TR_CACHE) {
+      const firstKey = osTrCache.keys().next().value;
+      osTrCache.delete(firstKey);
+    }
+    const obj = Object.fromEntries(osTrCache.entries());
+    const snap = JSON.stringify(obj);
+    osTrWriteChain = osTrWriteChain.then(async () => {
+      const tmp = `${OS_TR_CACHE_FILE}.tmp`;
+      await fsp.writeFile(tmp, snap, 'utf8');
+      await fsp.rename(tmp, OS_TR_CACHE_FILE);
+    }).catch((err) => console.error('Persist os-tr-cache failed:', err));
+  }, 8000);
+}
+
+function hasChinese(str) {
+  return /[\u4e00-\u9fa5]/.test(String(str || ''));
+}
+
+async function translateEnToZh(text) {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned || cleaned.length < 4 || hasChinese(cleaned)) return cleaned;
+  const key = cleaned.slice(0, 420);
+  if (osTrCache.has(key)) {
+    const val = osTrCache.get(key);
+    osTrCache.delete(key);
+    osTrCache.set(key, val);
+    return val;
+  }
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(key)}&langpair=en|zh-CN&de=dihong@dihong.wang`;
+    const raw = await fetchTextWithTimeout(url, {}, 6000);
+    const json = JSON.parse(raw);
+    const tr = String(json?.responseData?.translatedText || '').trim();
+    if (tr && !/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(tr) && hasChinese(tr)) {
+      osTrCache.set(key, tr);
+      scheduleOsTrFlush();
+      return tr;
+    }
+  } catch {}
+  return cleaned;
+}
+
+async function enrichItemsWithChinese(items) {
+  const pending = [];
+  for (const item of items) {
+    const s = String(item.summary || '').trim();
+    if (!s) {
+      item.summaryZh = '';
+      item.autoTranslated = false;
+      continue;
+    }
+    if (hasChinese(s)) {
+      item.summaryZh = s;
+      item.autoTranslated = false;
+      continue;
+    }
+    pending.push(item);
+  }
+  if (pending.length === 0) return items;
+
+  const CONCURRENCY = 4;
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(CONCURRENCY, pending.length) }, async () => {
+    while (cursor < pending.length) {
+      const item = pending[cursor++];
+      const zh = await translateEnToZh(item.summary);
+      item.summaryZh = zh;
+      item.autoTranslated = Boolean(zh && zh !== item.summary && hasChinese(zh));
+    }
+  });
+  await Promise.all(workers);
+  return items;
+}
+
 function decodeHtmlEntities(str) {
   return String(str || '')
     .replace(/&amp;/g, '&')
@@ -126,12 +225,101 @@ async function fetchHelloGitHub(sub = 'featured', page = 1) {
     detailUrl: it.item_id ? `https://hellogithub.com/repository/${it.item_id}` : `https://github.com/${it.full_name}`,
     sourceLabel: 'HelloGitHub'
   }));
+  await enrichItemsWithChinese(items);
   return {
     source: 'hellogithub',
     sub: sortBy,
     page,
     hasMore: Boolean(json.has_more ?? items.length >= 10),
     siteUrl: 'https://hellogithub.com',
+    items
+  };
+}
+
+function parseOpenItcHtml(html, sourceLabel, detailSiteUrl) {
+  const items = [];
+  const seen = new Set();
+  const blocks = html.split(/<div class="txtline">/);
+  let rank = 1;
+  for (let i = 1; i < blocks.length && items.length < 30; i++) {
+    const blk = blocks[i];
+    const repoMatch = blk.match(/href="https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)"/);
+    if (!repoMatch) continue;
+    const fullName = repoMatch[1];
+    if (/^(login|OpenGithubs|discoverhubgroup)\//i.test(fullName) || seen.has(fullName)) continue;
+    seen.add(fullName);
+    const labelMatch = blk.match(/website\.svg"[^>]*\/>([^<]+)<\/a>/);
+    const txtMatch = blk.match(/<div class="txt">[\s\S]*?<h3[^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/);
+    const summary = txtMatch ? stripTags(txtMatch[1]) : 'OpenGithubs 社区精选开源项目';
+    items.push({
+      id: `itc_${fullName}`,
+      rank: rank++,
+      fullName,
+      title: labelMatch ? stripTags(labelMatch[1]) : fullName,
+      summary,
+      lang: '社区精选',
+      langColor: '#8b5cf6',
+      stars: '',
+      delta: '原生中文',
+      repoUrl: `https://github.com/${fullName}`,
+      detailUrl: detailSiteUrl,
+      sourceLabel
+    });
+  }
+  return items;
+}
+
+function parseDiscoverHubWeeklyMd(md) {
+  const items = [];
+  const seen = new Set();
+  const lines = md.split(/\r?\n/);
+  let rank = 1;
+  for (const line of lines) {
+    if (!line.trim().startsWith('|') || !line.includes('https://github.com/')) continue;
+    const cols = line.split('|').slice(1, -1).map((c) => c.trim());
+    if (cols.length < 6) continue;
+    const repoCol = cols.find((c) => c.includes('https://github.com/'));
+    if (!repoCol) continue;
+    const repoMatch = repoCol.match(/\[([^\]]+)\]\((https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))\)/);
+    if (!repoMatch) continue;
+    const fullName = repoMatch[3];
+    if (/^(OpenGithubs|discoverhubgroup)\//i.test(fullName) || seen.has(fullName)) continue;
+    seen.add(fullName);
+
+    const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(cols[0]) ? cols[0].slice(5) : '';
+    const title = cols[1] || fullName;
+    const category = cols[4] || '';
+    const summary = cols[5] || '';
+    const detailCol = cols[6] || '';
+    const detailMatch = detailCol.match(/\(([^)]+)\)/);
+    let detailUrl = repoMatch[2];
+    if (detailMatch) {
+      const rawRef = detailMatch[1].trim();
+      detailUrl = /^https?:\/\//i.test(rawRef)
+        ? rawRef
+        : `https://github.com/OpenGithubs/weekly/blob/main/${rawRef.replace(/^\/+/, '')}`;
+    }
+
+    items.push({
+      id: `dhw_${fullName}`,
+      rank: rank++,
+      fullName,
+      title,
+      summary,
+      lang: category,
+      langColor: '#8b5cf6',
+      stars: dateStr ? `推荐 ${dateStr}` : '',
+      delta: '中文周刊',
+      repoUrl: repoMatch[2],
+      detailUrl,
+      sourceLabel: 'DiscoverHub 周刊'
+    });
+    if (items.length >= 40) break;
+  }
+  return {
+    issueTitle: 'DiscoverHub 中文精选周刊',
+    siteUrl: 'https://discoverhub.cn/trend/github/rank',
+    hasMore: false,
     items
   };
 }
@@ -167,17 +355,19 @@ function parseOpenGithubsRankMd(md, sourceLabel, siteUrl) {
     });
   }
 
-  // 尝试从正文里补充每个项目的中文/英文描述
+  // 全文扫描补充每个项目的描述（兼容榜首推荐段落在表格之前的情况）
   for (const item of items) {
-    const idx = md.indexOf(item.repoUrl, md.indexOf('## ') + 10);
-    if (idx === -1) continue;
-    // 在文章后半部分寻找重复出现的该仓库介绍段落
-    const secondIdx = md.indexOf(item.repoUrl, idx + item.repoUrl.length);
-    const searchFrom = secondIdx > 0 ? secondIdx : idx;
-    const chunk = md.slice(searchFrom, searchFrom + 600);
-    const descMatch = chunk.match(/(?:项目描述|简介|描述)\s*[:：]\s*([^\n]+)/);
-    if (descMatch) {
-      item.summary = descMatch[1].trim();
+    let searchPos = 0;
+    while (searchPos < md.length) {
+      const idx = md.indexOf(item.repoUrl, searchPos);
+      if (idx === -1) break;
+      const chunk = md.slice(idx, idx + 700);
+      const descMatch = chunk.match(/(?:项目描述|项目简介|简介|描述)\s*[:：]\s*([^\n]+)/);
+      if (descMatch && descMatch[1].trim()) {
+        item.summary = descMatch[1].trim();
+        break;
+      }
+      searchPos = idx + item.repoUrl.length;
     }
   }
 
@@ -191,7 +381,7 @@ function parseOpenGithubsRankMd(md, sourceLabel, siteUrl) {
       if (/^(OpenGithubs|discoverhubgroup)\//i.test(fullName) || seen.has(fullName)) continue;
       seen.add(fullName);
       const after = md.slice(lm.index + lm[0].length, lm.index + lm[0].length + 260);
-      const lineDesc = after.split('\n')[0].replace(/^[\s:：\-–—]+/, '').trim();
+      const lineDesc = after.split('\n')[0].replace(/^[\s:：\-–—|]+/, '').trim();
       items.push({
         id: `og_${fullName}`,
         rank: rank++,
@@ -226,36 +416,12 @@ async function fetchOpenGithubs(sub = 'daily') {
       Accept: 'application/vnd.github.raw+json'
     });
     const parsed = parseOpenGithubsRankMd(md, mode === 'monthly' ? 'OpenGithubs 月榜' : 'OpenGithubs 日榜', 'https://open.itc.cn');
+    await enrichItemsWithChinese(parsed.items);
     return { source: 'opengithubs', sub: mode, page: 1, ...parsed };
   } catch {
-    // 降级直接解析 open.itc.cn 首页推荐
     const html = await fetchTextWithTimeout('https://open.itc.cn/');
-    const items = [];
-    const seen = new Set();
-    const re = /<a[^>]*href="https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)"[^>]*>[\s\S]*?<\/a>/g;
-    let m;
-    let rank = 1;
-    while ((m = re.exec(html)) !== null && items.length < 30) {
-      const fullName = m[1];
-      if (/^(login|OpenGithubs)\//i.test(fullName) || seen.has(fullName)) continue;
-      seen.add(fullName);
-      const before = html.slice(Math.max(0, m.index - 220), m.index);
-      const labelMatch = before.match(/website\.svg"[^>]*\/>([^<]+)<\/a>/);
-      items.push({
-        id: `itc_${fullName}`,
-        rank: rank++,
-        fullName,
-        title: labelMatch ? stripTags(labelMatch[1]) : fullName,
-        summary: '来自 OpenGithubs 社区首页精选推荐',
-        lang: '',
-        langColor: '#0ea5e9',
-        stars: '',
-        delta: '精选',
-        repoUrl: `https://github.com/${fullName}`,
-        detailUrl: 'https://open.itc.cn',
-        sourceLabel: 'OpenGithubs'
-      });
-    }
+    const items = parseOpenItcHtml(html, 'OpenGithubs 社区', 'https://open.itc.cn');
+    await enrichItemsWithChinese(items);
     return { source: 'opengithubs', sub: mode, page: 1, hasMore: false, siteUrl: 'https://open.itc.cn', items };
   }
 }
@@ -264,40 +430,28 @@ async function fetchDiscoverHub(sub = 'weekly') {
   const mode = sub === 'open' ? 'open' : 'weekly';
   if (mode === 'open') {
     const html = await fetchTextWithTimeout('https://open.itc.cn/');
-    const items = [];
-    const seen = new Set();
-    const re = /<a[^>]*href="https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)"[^>]*>/g;
-    let m;
-    let rank = 1;
-    while ((m = re.exec(html)) !== null && items.length < 30) {
-      const fullName = m[1];
-      if (/^(login|OpenGithubs)\//i.test(fullName) || seen.has(fullName)) continue;
-      seen.add(fullName);
-      const before = html.slice(Math.max(0, m.index - 220), m.index);
-      const labelMatch = before.match(/website\.svg"[^>]*\/>([^<]+)<\/a>/);
-      items.push({
-        id: `dh_itc_${fullName}`,
-        rank: rank++,
-        fullName,
-        title: labelMatch ? stripTags(labelMatch[1]) : fullName,
-        summary: 'OpenGithubs / DiscoverHub 社区精选开源项目',
-        lang: '',
-        langColor: '#8b5cf6',
-        stars: '',
-        delta: '社区精选',
-        repoUrl: `https://github.com/${fullName}`,
-        detailUrl: 'https://discoverhub.cn/trend/github/rank',
-        sourceLabel: 'DiscoverHub'
-      });
-    }
-    return { source: 'discoverhub', sub: mode, page: 1, hasMore: false, siteUrl: 'https://discoverhub.cn', items };
+    const items = parseOpenItcHtml(html, 'DiscoverHub 社区精选', 'https://open.itc.cn');
+    await enrichItemsWithChinese(items);
+    return {
+      source: 'discoverhub',
+      sub: mode,
+      page: 1,
+      hasMore: false,
+      issueTitle: '社区精选（原生中文）',
+      siteUrl: 'https://open.itc.cn',
+      items
+    };
   }
 
-  // 读取 OpenGithubs/weekly 周刊（DiscoverHub 与 OpenGithubs 联合维护）
+  // 读取 OpenGithubs/weekly 周刊（DiscoverHub 与 OpenGithubs 联合维护，原生中文）
   const md = await fetchTextWithTimeout('https://api.github.com/repos/OpenGithubs/weekly/readme', {
     Accept: 'application/vnd.github.raw+json'
   });
-  const parsed = parseOpenGithubsRankMd(md, 'DiscoverHub 周刊', 'https://discoverhub.cn/trend/github/rank');
+  let parsed = parseDiscoverHubWeeklyMd(md);
+  if (parsed.items.length === 0) {
+    parsed = parseOpenGithubsRankMd(md, 'DiscoverHub 周刊', 'https://discoverhub.cn/trend/github/rank');
+  }
+  await enrichItemsWithChinese(parsed.items);
   return { source: 'discoverhub', sub: mode, page: 1, ...parsed };
 }
 
@@ -333,11 +487,14 @@ async function fetchGitHubTrending(sub = 'daily') {
     });
   });
 
+  await enrichItemsWithChinese(items);
+
   return {
     source: 'trending',
     sub: since,
     page: 1,
     hasMore: false,
+    issueTitle: since === 'weekly' ? 'GitHub 本周趋势（自动中文）' : since === 'monthly' ? 'GitHub 本月趋势（自动中文）' : 'GitHub 今日趋势（自动中文）',
     siteUrl: `https://github.com/trending?since=${since}`,
     items
   };
