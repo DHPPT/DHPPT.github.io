@@ -156,6 +156,46 @@ const APPS = [
       '固定 45 颗地面能量果（含双倍黄金果），吃完最长获胜，撞墙/撞敌即失败',
       '内置追尾/高空双视角切换与右上角实时迷你雷达小地图'
     ]
+  },
+  {
+    id: 'transfer',
+    name: '文件中转站',
+    subtitle: '1 GB 公共暂存 · 手机电脑随时互传',
+    eyebrow: '实用工具 · 1 GB 限额',
+    heroTitle: '手机与电脑\n免登录秒传文件',
+    heroBgClass: 'hero-bg-transfer',
+    iconClass: 'icon-transfer',
+    iconSvg: `
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 16V4"></path>
+        <path d="M7 9l5-5 5 5"></path>
+        <path d="M4 20h16"></path>
+      </svg>
+    `,
+    heroArtHtml: `
+      <div class="art-transfer-box">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 10l5-5 5 5"></path>
+          <path d="M12 5v11"></path>
+          <path d="M4 19h16"></path>
+        </svg>
+        <div class="art-transfer-bar"></div>
+        <div class="art-transfer-label">1.00 GB 共享暂存</div>
+      </div>
+    `,
+    category: '工具',
+    version: 'v1.0',
+    runtime: '流式传输 · 1GB',
+    platform: '全端免登录',
+    tags: ['中转站', '互传文件', '1GB限额'],
+    url: './apps/transfer/index.html',
+    description: '独立于私人数据的 1 GB 公共文件暂存中转站。支持任何人免登录上传、下载与删除，适合跨设备临时传文档、安装包与图片，严格 1 GB 硬上限绝不爆盘。',
+    features: [
+      '严格 1 GB 总容量硬上限，实时显示已用与剩余空间进度条',
+      '采用流式磁盘写入，上传大文件不占服务器内存',
+      '支持任何人免口令上传、下载、图片预览与一键删除释放空间',
+      '物理隔离独立目录，强制安全下载头，不影响私人相册与系统文件'
+    ]
   }
 ];
 

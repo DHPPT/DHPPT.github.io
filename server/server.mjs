@@ -23,6 +23,9 @@ const PHOTOS_DIR = path.join(DATA_DIR, 'photos');
 const THUMBS_DIR = path.join(DATA_DIR, 'thumbs');
 const PC_THUMBS_DIR = path.join(DATA_DIR, 'pc-thumbs');
 const FILES_DIR = path.join(DATA_DIR, 'files');
+const TRANSFER_DIR = path.join(DATA_DIR, 'public-transfer');
+const TRANSFER_META_FILE = path.join(TRANSFER_DIR, '.transfer-meta.json');
+const MAX_TRANSFER_TOTAL_BYTES = 1024 * 1024 * 1024; // 严格 1 GB 总上限
 const META_FILE = path.join(DATA_DIR, 'meta.json');
 const PC_BRIDGE_SECRET = process.env.PC_BRIDGE_SECRET || '';
 
@@ -41,6 +44,37 @@ await fsp.mkdir(PHOTOS_DIR, { recursive: true });
 await fsp.mkdir(THUMBS_DIR, { recursive: true });
 await fsp.mkdir(PC_THUMBS_DIR, { recursive: true });
 await fsp.mkdir(FILES_DIR, { recursive: true });
+await fsp.mkdir(TRANSFER_DIR, { recursive: true });
+
+// ===================== 公开暂存中转站元数据（严格 1 GB 限制） =====================
+let transferMeta = [];
+let transferInflightBytes = 0;
+try {
+  const raw = await fsp.readFile(TRANSFER_META_FILE, 'utf8');
+  const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed)) {
+    transferMeta = parsed.filter((item) => item && item.storedName && fs.existsSync(path.join(TRANSFER_DIR, item.storedName)));
+  }
+} catch {
+  transferMeta = [];
+}
+
+let transferSaveChain = Promise.resolve();
+function persistTransferMeta() {
+  const snapshot = JSON.stringify(transferMeta, null, 2);
+  transferSaveChain = transferSaveChain.then(async () => {
+    const tmp = `${TRANSFER_META_FILE}.tmp`;
+    await fsp.writeFile(tmp, snapshot, 'utf8');
+    await fsp.rename(tmp, TRANSFER_META_FILE);
+  }).catch((err) => console.error('Persist transfer meta failed:', err));
+  return transferSaveChain;
+}
+
+function getTransferUsedBytes() {
+  return transferMeta.reduce((sum, f) => sum + (f.size || 0), 0);
+}
+
+const SAFE_INLINE_IMG_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif']);
 
 // ===================== 元数据加载与持久化 =====================
 let photosMeta = [];
@@ -278,6 +312,166 @@ const server = http.createServer(async (req, res) => {
         photos: photosMeta.length,
         uptimeSec: Math.round(process.uptime())
       });
+    }
+
+    // ===================== 公开文件暂存中转站 API（免登录，严格 1 GB 总上限） =====================
+    if (pathname === '/api/transfer' || pathname.startsWith('/api/transfer/')) {
+      if (pathname === '/api/transfer/list' && req.method === 'GET') {
+        const usedBytes = getTransferUsedBytes();
+        return sendJson(res, 200, {
+          ok: true,
+          limitBytes: MAX_TRANSFER_TOTAL_BYTES,
+          usedBytes,
+          freeBytes: Math.max(0, MAX_TRANSFER_TOTAL_BYTES - usedBytes),
+          files: transferMeta
+        });
+      }
+
+      if (pathname === '/api/transfer/upload' && req.method === 'POST') {
+        const origName = sanitizeFilename(req.headers['x-filename']) || `file_${Date.now()}`;
+        const ext = path.extname(origName).toLowerCase();
+        const declaredLen = Number(req.headers['content-length'] || 0);
+        const currentUsed = getTransferUsedBytes();
+
+        if (declaredLen > 0 && currentUsed + transferInflightBytes + declaredLen > MAX_TRANSFER_TOTAL_BYTES) {
+          const freeMB = ((Math.max(0, MAX_TRANSFER_TOTAL_BYTES - currentUsed - transferInflightBytes)) / (1024 * 1024)).toFixed(1);
+          return sendJson(res, 507, { error: `暂存区空间不足（总上限 1 GB，当前剩余 ${freeMB} MB），请先删除旧文件` });
+        }
+
+        const id = `${Date.now()}_${crypto.randomBytes(5).toString('hex')}`;
+        const storedName = `${id}.bin`;
+        const finalPath = path.join(TRANSFER_DIR, storedName);
+        const tmpPath = `${finalPath}.uploading`;
+
+        let written = 0;
+        let aborted = false;
+        const outStream = fs.createWriteStream(tmpPath);
+
+        try {
+          await new Promise((resolve, reject) => {
+            const fail = (err) => {
+              if (aborted) return;
+              aborted = true;
+              outStream.destroy();
+              reject(err);
+            };
+
+            req.on('data', (chunk) => {
+              if (aborted) return;
+              written += chunk.length;
+              transferInflightBytes += chunk.length;
+              if (getTransferUsedBytes() + transferInflightBytes > MAX_TRANSFER_TOTAL_BYTES) {
+                fail(Object.assign(new Error('超出 1 GB 暂存总容量上限，上传已中止'), { status: 507 }));
+                req.destroy();
+                return;
+              }
+              if (!outStream.write(chunk)) {
+                req.pause();
+                outStream.once('drain', () => req.resume());
+              }
+            });
+
+            req.on('end', () => {
+              if (!aborted) outStream.end();
+            });
+            req.on('error', fail);
+            outStream.on('error', fail);
+            outStream.on('finish', () => {
+              if (!aborted) resolve();
+            });
+          });
+
+          if (written === 0) {
+            await fsp.unlink(tmpPath).catch(() => {});
+            return sendJson(res, 400, { error: '不能上传空文件' });
+          }
+
+          await fsp.rename(tmpPath, finalPath);
+          const record = {
+            id,
+            name: origName,
+            storedName,
+            ext,
+            size: written,
+            isImage: SAFE_INLINE_IMG_EXTS.has(ext),
+            uploadedAt: Date.now()
+          };
+          transferMeta.unshift(record);
+          await persistTransferMeta();
+
+          const usedBytes = getTransferUsedBytes();
+          return sendJson(res, 200, {
+            ok: true,
+            file: record,
+            usedBytes,
+            limitBytes: MAX_TRANSFER_TOTAL_BYTES,
+            freeBytes: Math.max(0, MAX_TRANSFER_TOTAL_BYTES - usedBytes)
+          });
+        } catch (err) {
+          await fsp.unlink(tmpPath).catch(() => {});
+          return sendJson(res, err.status || 500, { error: err.message || '上传失败' });
+        } finally {
+          transferInflightBytes = Math.max(0, transferInflightBytes - written);
+        }
+      }
+
+      if (pathname.startsWith('/api/transfer/download/') && req.method === 'GET') {
+        const id = decodeURIComponent(pathname.slice('/api/transfer/download/'.length));
+        const item = transferMeta.find((f) => f.id === id);
+        if (!item) return sendJson(res, 404, { error: '文件不存在或已被删除' });
+
+        const filePath = path.join(TRANSFER_DIR, item.storedName);
+        if (!fs.existsSync(filePath)) return sendJson(res, 404, { error: '文件已丢失' });
+        const st = await fsp.stat(filePath);
+        const inline = urlObj.searchParams.get('inline') === '1' && SAFE_INLINE_IMG_EXTS.has(item.ext);
+
+        const headers = {
+          'Content-Type': inline ? mimeFromExt(item.ext) : 'application/octet-stream',
+          'Content-Length': st.size,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, max-age=300'
+        };
+        if (!inline) {
+          headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(item.name)}`;
+        }
+        res.writeHead(200, headers);
+        fs.createReadStream(filePath).pipe(res);
+        return;
+      }
+
+      if (pathname === '/api/transfer/all' && req.method === 'DELETE') {
+        const old = transferMeta.slice();
+        transferMeta = [];
+        await persistTransferMeta();
+        for (const item of old) {
+          await fsp.unlink(path.join(TRANSFER_DIR, item.storedName)).catch(() => {});
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          usedBytes: 0,
+          limitBytes: MAX_TRANSFER_TOTAL_BYTES,
+          freeBytes: MAX_TRANSFER_TOTAL_BYTES
+        });
+      }
+
+      if (pathname.startsWith('/api/transfer/') && req.method === 'DELETE') {
+        const id = decodeURIComponent(pathname.slice('/api/transfer/'.length));
+        const idx = transferMeta.findIndex((f) => f.id === id);
+        if (idx === -1) return sendJson(res, 404, { error: '文件不存在' });
+        const [removed] = transferMeta.splice(idx, 1);
+        await persistTransferMeta();
+        await fsp.unlink(path.join(TRANSFER_DIR, removed.storedName)).catch(() => {});
+        const usedBytes = getTransferUsedBytes();
+        return sendJson(res, 200, {
+          ok: true,
+          deletedId: id,
+          usedBytes,
+          limitBytes: MAX_TRANSFER_TOTAL_BYTES,
+          freeBytes: Math.max(0, MAX_TRANSFER_TOTAL_BYTES - usedBytes)
+        });
+      }
+
+      return sendJson(res, 404, { error: 'Unknown transfer endpoint' });
     }
 
     // 口令登录换取 Token
@@ -627,8 +821,8 @@ const server = http.createServer(async (req, res) => {
         if (resolved.targetAbs === resolved.rootAbs) {
           return sendJson(res, 400, { error: '不能删除根目录' });
         }
-        // 保护相册核心索引与核心目录不被误删
-        const protectedPaths = new Set([PHOTOS_DIR, THUMBS_DIR, META_FILE]);
+        // 保护相册核心索引与暂存区根目录不被误删
+        const protectedPaths = new Set([PHOTOS_DIR, THUMBS_DIR, META_FILE, TRANSFER_DIR]);
         if (protectedPaths.has(resolved.targetAbs)) {
           return sendJson(res, 403, { error: '为保护云相册数据，请到「云端相册」中删除照片' });
         }

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f2f2f7">
+  <title>文件中转站 · 私人应用商店</title>
+  <link rel="stylesheet" href="transfer.css">
+</head>
+<body>
+  <div class="transfer-app">
+    <header class="nav-bar">
+      <a class="back-btn" href="../../index.html">
+        <span class="back-chevron">‹</span>
+        <span>商店</span>
+      </a>
+      <div class="nav-center">
+        <div class="nav-title">文件中转站</div>
+        <div id="nav-sub" class="nav-sub">1 GB 共享暂存空间</div>
+      </div>
+      <button id="btn-refresh" class="nav-action" type="button">刷新</button>
+    </header>
+
+    <!-- 1GB 容量面板 -->
+    <section class="quota-card">
+      <div class="quota-head">
+        <span class="quota-title">暂存区容量（总上限 1 GB）</span>
+        <span id="quota-pct" class="quota-pct">0%</span>
+      </div>
+      <div class="quota-track">
+        <div id="quota-fill" class="quota-fill"></div>
+      </div>
+      <div class="quota-meta">
+        <span id="quota-used">已用 0 B</span>
+        <span id="quota-free">剩余 1.00 GB</span>
+      </div>
+    </section>
+
+    <!-- 上传操作区 -->
+    <input id="file-input" type="file" multiple hidden>
+    <section id="drop-zone" class="upload-zone">
+      <button id="btn-pick" class="btn-primary" type="button">选择文件上传（支持多选）</button>
+      <button id="btn-clear-all" class="btn-danger-outline hidden" type="button">清空全部</button>
+    </section>
+
+    <!-- 实时上传进度 -->
+    <section id="upload-panel" class="upload-panel hidden">
+      <div class="upload-head">
+        <span id="upload-name">正在上传...</span>
+        <span id="upload-pct">0%</span>
+      </div>
+      <div class="quota-track">
+        <div id="upload-fill" class="upload-fill"></div>
+      </div>
+      <div id="upload-speed" class="upload-speed"></div>
+    </section>
+
+    <!-- 文件列表 -->
+    <section class="list-section">
+      <div class="list-head">
+        <span>暂存文件（<strong id="file-count">0</strong>）</span>
+        <span class="public-tip">公开共享 · 任何人可传/下/删</span>
+      </div>
+      <div id="file-list" class="file-list"></div>
+    </section>
+  </div>
+
+  <!-- 图片快捷预览 -->
+  <div id="img-modal" class="img-modal hidden" aria-hidden="true">
+    <div class="img-modal-top">
+      <button id="img-close" class="modal-btn" type="button">关闭</button>
+      <div id="img-title" class="img-title"></div>
+      <a id="img-dl" class="modal-btn right" href="#" download>下载</a>
+    </div>
+    <div class="img-stage">
+      <img id="img-preview" class="img-preview" alt="">
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="transfer.js"></script>
+</body>
+</html>
