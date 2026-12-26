@@ -278,10 +278,11 @@ async function serveStatic(req, res, pathname) {
     }
     const finalStat = await fsp.stat(filePath);
     const ext = path.extname(filePath).toLowerCase();
+    const isCodeAsset = ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css';
     res.writeHead(200, {
       'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
       'Content-Length': finalStat.size,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600'
+      'Cache-Control': isCodeAsset ? 'no-cache, must-revalidate' : 'public, max-age=86400'
     });
     fs.createReadStream(filePath).pipe(res);
   } catch {
