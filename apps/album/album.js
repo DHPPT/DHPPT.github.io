@@ -5,6 +5,7 @@ const SORT_LABELS = { newest: '最新', size: '体积↓', name: '名称' };
 
 const STORAGE_CLOUD_URL = 'dihong_album_cloud_url';
 const STORAGE_CLOUD_TOKEN = 'dihong_album_cloud_token';
+const PC_PAGE_SIZE = 60;
 
 const state = {
   source: 'local', // 'local' | 'cloud' | 'pc'
@@ -14,10 +15,14 @@ const state = {
   pcName: '我的电脑',
   pcRootName: '全部目录',
   pcLastSeenAt: 0,
-  pcFolders: [],
+  pcCurrentFolder: '',
+  pcWritable: false,
+  pcSubfolders: [],
   pcPhotos: [],
-  pcCurrentFolder: '', // '' 表示根目录
-  pcIncludeSubfolders: false,
+  pcTotalInDir: 0,
+  pcPage: 1,
+  pcHasMore: false,
+  pcLoadingMore: false,
   cloudUrl: '',
   cloudToken: '',
   cloudAuthenticated: false,
@@ -57,7 +62,7 @@ function showToast(msg) {
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => {
     els.toast.classList.add('hidden');
-  }, 2100);
+  }, 2200);
 }
 
 function syncTheme() {
@@ -81,30 +86,20 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function getPcPhotosInCurrentFolder() {
-  const cur = state.pcCurrentFolder;
-  if (state.pcIncludeSubfolders) {
-    if (!cur) return state.pcPhotos;
-    const prefix = `${cur}/`;
-    return state.pcPhotos.filter((p) => p.folderPath === cur || p.folderPath.startsWith(prefix));
-  }
-  return state.pcPhotos.filter((p) => p.folderPath === cur);
-}
-
-function getPcDirectSubfolders() {
-  const cur = state.pcCurrentFolder;
-  return state.pcFolders.filter((f) => f.path !== '' && f.parentPath === cur);
-}
-
 function getActivePhotos() {
   if (state.source === 'cloud') return state.cloudPhotos;
-  if (state.source === 'pc') return getPcPhotosInCurrentFolder();
+  if (state.source === 'pc') return state.pcPhotos;
   return state.localPhotos;
 }
 
 function getVisiblePhotos() {
   const photos = getActivePhotos();
-  let list = (state.source !== 'pc' && state.filter === 'favorite')
+  if (state.source === 'pc') {
+    // 电脑相册已由电脑端按分页排好序
+    return photos;
+  }
+
+  let list = state.filter === 'favorite'
     ? photos.filter((p) => p.favorite)
     : photos.slice();
 
@@ -159,6 +154,8 @@ async function importLocalFiles(fileList) {
         addedAt: now + idx,
         thumbUrl: url,
         fullUrl: url,
+        downloadUrl: url,
+        writable: true,
         favorite: false
       };
     })
@@ -169,10 +166,11 @@ async function importLocalFiles(fileList) {
   showToast(`已导入 ${created.length} 张本地图片`);
 }
 
-// ===================== 云端与电脑相册 API =====================
+// ===================== 云端与电脑相册 URL 构造 =====================
 function mapCloudPhoto(p) {
   const base = normalizeUrl(state.cloudUrl);
   const q = `?token=${encodeURIComponent(state.cloudToken)}`;
+  const raw = `${base}/api/album/raw/${encodeURIComponent(p.id)}${q}`;
   return {
     id: p.id,
     name: p.name,
@@ -186,14 +184,35 @@ function mapCloudPhoto(p) {
     dateText: formatDate(p.uploadedAt || p.lastModified),
     addedAt: p.uploadedAt || Date.now(),
     thumbUrl: `${base}/api/album/thumb/${encodeURIComponent(p.id)}${q}`,
-    fullUrl: `${base}/api/album/raw/${encodeURIComponent(p.id)}${q}`,
+    fullUrl: raw,
+    downloadUrl: raw,
+    writable: true,
     favorite: Boolean(p.favorite)
   };
 }
 
-function mapPcPhoto(p) {
+function buildPcThumbUrl(id, relPath, mtime) {
   const base = normalizeUrl(state.cloudUrl);
-  const q = `?token=${encodeURIComponent(state.cloudToken)}`;
+  const qs = new URLSearchParams({
+    id,
+    relPath,
+    mtime: String(mtime || 0),
+    token: state.cloudToken
+  });
+  return `${base}/api/pc-album/thumb?${qs}`;
+}
+
+function buildPcRawUrl(relPath, download = false) {
+  const base = normalizeUrl(state.cloudUrl);
+  const qs = new URLSearchParams({
+    relPath,
+    token: state.cloudToken
+  });
+  if (download) qs.set('download', '1');
+  return `${base}/api/pc-album/raw?${qs}`;
+}
+
+function mapPcPhoto(p) {
   return {
     id: p.id,
     name: p.name,
@@ -208,12 +227,15 @@ function mapPcPhoto(p) {
     lastModified: p.mtime || Date.now(),
     dateText: formatDate(p.mtime),
     addedAt: p.mtime || Date.now(),
-    thumbUrl: `${base}/api/pc-album/thumb/${encodeURIComponent(p.id)}${q}`,
-    fullUrl: `${base}/api/pc-album/raw/${encodeURIComponent(p.id)}${q}`,
+    thumbUrl: buildPcThumbUrl(p.id, p.relPath, p.mtime),
+    fullUrl: buildPcRawUrl(p.relPath, false),
+    downloadUrl: buildPcRawUrl(p.relPath, true),
+    writable: Boolean(p.writable),
     favorite: false
   };
 }
 
+// ===================== 远端 API 请求 =====================
 async function fetchCloudList(silent = false) {
   if (!state.cloudUrl || !state.cloudToken) {
     state.cloudAuthenticated = false;
@@ -251,20 +273,31 @@ async function fetchCloudList(silent = false) {
   }
 }
 
-async function fetchPcIndex(forceRefresh = false, silent = false) {
+async function fetchPcDir(folderPath = state.pcCurrentFolder, page = 1, append = false, silent = false) {
   if (!state.cloudUrl || !state.cloudToken) {
     state.cloudAuthenticated = false;
     renderAll();
     return false;
   }
+  if (append && (state.pcLoadingMore || !state.pcHasMore)) return false;
 
-  if (!silent && state.source === 'pc') {
-    els.navStats.textContent = '正在扫描电脑文件夹...';
+  state.pcLoadingMore = true;
+  if (!silent && !append && state.source === 'pc') {
+    els.navStats.textContent = '正在读取电脑目录...';
+  }
+  if (append) {
+    els.btnPcLoadMore.textContent = '正在加载下一页...';
+    els.btnPcLoadMore.disabled = true;
   }
 
   try {
-    const qs = forceRefresh ? '?refresh=1' : '';
-    const res = await fetch(`${normalizeUrl(state.cloudUrl)}/api/pc-album/index${qs}`, {
+    const qs = new URLSearchParams({
+      path: folderPath,
+      page: String(page),
+      pageSize: String(PC_PAGE_SIZE),
+      sort: state.sort
+    });
+    const res = await fetch(`${normalizeUrl(state.cloudUrl)}/api/pc-album/dir?${qs}`, {
       headers: { Authorization: `Bearer ${state.cloudToken}` }
     });
     if (res.status === 401) {
@@ -281,20 +314,36 @@ async function fetchPcIndex(forceRefresh = false, silent = false) {
     state.pcName = data.pcName || '我的电脑';
     state.pcRootName = data.rootName || '全部目录';
     state.pcLastSeenAt = data.lastSeenAt || 0;
-    state.pcFolders = Array.isArray(data.folders) ? data.folders : [];
-    state.pcPhotos = Array.isArray(data.photos) ? data.photos.map(mapPcPhoto) : [];
 
-    // 若当前路径已不存在则回根目录
-    if (state.pcCurrentFolder && !state.pcFolders.some((f) => f.path === state.pcCurrentFolder)) {
-      state.pcCurrentFolder = '';
+    if (!state.pcOnline) {
+      renderAll();
+      return false;
     }
+
+    state.pcCurrentFolder = data.folderPath || '';
+    state.pcWritable = Boolean(data.writable);
+    state.pcTotalInDir = data.totalPhotosInDir || 0;
+    state.pcPage = data.page || page;
+    state.pcHasMore = Boolean(data.hasMore);
+
+    if (!append) {
+      state.pcSubfolders = Array.isArray(data.subfolders) ? data.subfolders : [];
+      state.pcPhotos = (data.photos || []).map(mapPcPhoto);
+    } else {
+      const more = (data.photos || []).map(mapPcPhoto);
+      state.pcPhotos = state.pcPhotos.concat(more);
+    }
+
     renderAll();
     return true;
   } catch (err) {
-    console.warn('PC album sync failed:', err);
-    if (!silent) showToast('读取电脑相册失败');
+    console.warn('PC dir fetch failed:', err);
+    if (!silent) showToast('读取电脑目录失败');
     renderAll();
     return false;
+  } finally {
+    state.pcLoadingMore = false;
+    els.btnPcLoadMore.disabled = false;
   }
 }
 
@@ -328,7 +377,7 @@ async function loginCloud(url, password) {
     localStorage.setItem(STORAGE_CLOUD_TOKEN, data.token);
     els.cloudPassInput.value = '';
     if (state.source === 'pc') {
-      await fetchPcIndex(false, false);
+      await fetchPcDir('', 1, false, false);
     } else {
       await fetchCloudList(false);
     }
@@ -342,13 +391,19 @@ async function loginCloud(url, password) {
   }
 }
 
-async function uploadCloudFiles(fileList) {
+async function uploadRemoteFiles(fileList, targetSource) {
   const imageFiles = Array.from(fileList || []).filter((f) =>
     (f.type && f.type.startsWith('image/')) ||
     /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif)$/i.test(f.name)
   );
   if (imageFiles.length === 0) {
     showToast('未检测到图片文件');
+    return;
+  }
+
+  const isPcTarget = targetSource === 'pc';
+  if (isPcTarget && !state.pcWritable) {
+    showToast('当前是只读目录，请先新建一个上传文件夹');
     return;
   }
 
@@ -359,19 +414,25 @@ async function uploadCloudFiles(fileList) {
   for (let i = 0; i < imageFiles.length; i++) {
     const file = imageFiles[i];
     const pct = Math.round((i / imageFiles.length) * 100);
-    els.uploadStatusText.textContent = `正在上传 ${i + 1} / ${imageFiles.length}：${file.name}`;
+    els.uploadStatusText.textContent = `正在上传到${isPcTarget ? '电脑' : '云端'} ${i + 1} / ${imageFiles.length}：${file.name}`;
     els.uploadPct.textContent = `${pct}%`;
     els.uploadBar.style.width = `${pct}%`;
 
     try {
-      const res = await fetch(`${normalizeUrl(state.cloudUrl)}/api/album/upload`, {
+      const endpoint = isPcTarget ? '/api/pc-album/upload' : '/api/album/upload';
+      const headers = {
+        Authorization: `Bearer ${state.cloudToken}`,
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-Filename': encodeURIComponent(file.name || `photo_${Date.now()}.jpg`),
+        'X-Last-Modified': String(file.lastModified || Date.now())
+      };
+      if (isPcTarget) {
+        headers['X-Target-Dir'] = encodeURIComponent(state.pcCurrentFolder);
+      }
+
+      const res = await fetch(`${normalizeUrl(state.cloudUrl)}${endpoint}`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${state.cloudToken}`,
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-Filename': encodeURIComponent(file.name || `photo_${Date.now()}.jpg`),
-          'X-Last-Modified': String(file.lastModified || Date.now())
-        },
+        headers,
         body: file
       });
       if (res.status === 401) {
@@ -380,10 +441,15 @@ async function uploadCloudFiles(fileList) {
         showToast('登录已过期，请重新输入口令');
         break;
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       if (data.photo) {
-        state.cloudPhotos.unshift(mapCloudPhoto(data.photo));
+        if (isPcTarget) {
+          state.pcPhotos.unshift(mapPcPhoto(data.photo));
+          state.pcTotalInDir += 1;
+        } else {
+          state.cloudPhotos.unshift(mapCloudPhoto(data.photo));
+        }
         uploaded++;
       }
     } catch (err) {
@@ -400,7 +466,36 @@ async function uploadCloudFiles(fileList) {
   if (failed > 0) {
     showToast(`上传完成：成功 ${uploaded} 张，失败 ${failed} 张`);
   } else if (uploaded > 0) {
-    showToast(`已上传 ${uploaded} 张到云端`);
+    showToast(`已上传 ${uploaded} 张到${isPcTarget ? '电脑目录' : '云端'}`);
+  }
+}
+
+async function createPcFolder() {
+  const promptTitle = state.pcWritable
+    ? `在「${state.pcCurrentFolder}」下新建子文件夹：`
+    : `在「${state.pcCurrentFolder || state.pcRootName}」下新建可读写上传文件夹：`;
+  const name = window.prompt(promptTitle);
+  if (!name || !name.trim()) return;
+
+  try {
+    const res = await fetch(`${normalizeUrl(state.cloudUrl)}/api/pc-album/mkdir`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${state.cloudToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        parentPath: state.pcCurrentFolder,
+        name: name.trim()
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || '创建失败');
+    showToast(`已创建可读写文件夹「${data.folder.name}」`);
+    // 自动进入新建的文件夹，方便立刻上传图片
+    await fetchPcDir(data.folder.path, 1, false, false);
+  } catch (err) {
+    showToast(err.message || '创建文件夹失败');
   }
 }
 
@@ -415,12 +510,16 @@ async function detectSameOriginBackend() {
   }
 }
 
-// ===================== 电脑相册文件夹分类渲染 =====================
+// ===================== 电脑相册目录与子文件夹渲染 =====================
 function renderPcBrowser() {
   const cur = state.pcCurrentFolder;
   els.pcBtnUp.disabled = cur === '';
-  els.pcBtnRecursive.textContent = state.pcIncludeSubfolders ? '含子目录' : '仅本层';
-  els.pcBtnRecursive.classList.toggle('active', state.pcIncludeSubfolders);
+  els.pcRwBadge.textContent = state.pcWritable ? '可读写上传区' : '只读保护';
+  els.pcRwBadge.classList.toggle('writable', state.pcWritable);
+
+  els.pcBtnMkdir.textContent = state.pcWritable ? '＋ 新建子文件夹' : '＋ 新建上传文件夹';
+  els.pcBtnUpload.classList.toggle('hidden', !state.pcWritable);
+  els.pcBtnCamera.classList.toggle('hidden', !state.pcWritable);
 
   // 面包屑
   const parts = cur ? cur.split('/') : [];
@@ -430,10 +529,7 @@ function renderPcBrowser() {
   rootBtn.type = 'button';
   rootBtn.className = `crumb-btn ${parts.length === 0 ? 'current' : ''}`;
   rootBtn.textContent = state.pcRootName || '全部目录';
-  rootBtn.addEventListener('click', () => {
-    state.pcCurrentFolder = '';
-    renderAll();
-  });
+  rootBtn.addEventListener('click', () => fetchPcDir('', 1, false, false));
   els.pcBreadcrumb.appendChild(rootBtn);
 
   let acc = '';
@@ -449,15 +545,12 @@ function renderPcBrowser() {
     btn.type = 'button';
     btn.className = `crumb-btn ${idx === parts.length - 1 ? 'current' : ''}`;
     btn.textContent = seg;
-    btn.addEventListener('click', () => {
-      state.pcCurrentFolder = target;
-      renderAll();
-    });
+    btn.addEventListener('click', () => fetchPcDir(target, 1, false, false));
     els.pcBreadcrumb.appendChild(btn);
   });
 
   // 子文件夹分类卡片
-  const subfolders = getPcDirectSubfolders();
+  const subfolders = state.pcSubfolders;
   if (subfolders.length === 0) {
     els.pcFoldersGrid.classList.add('hidden');
     els.pcFoldersGrid.innerHTML = '';
@@ -466,28 +559,29 @@ function renderPcBrowser() {
 
   els.pcFoldersGrid.classList.remove('hidden');
   els.pcFoldersGrid.innerHTML = '';
-  const base = normalizeUrl(state.cloudUrl);
-  const q = `?token=${encodeURIComponent(state.cloudToken)}`;
 
   subfolders.forEach((folder) => {
     const card = document.createElement('div');
     card.className = 'folder-card';
-    const coverSrc = folder.coverId
-      ? `${base}/api/pc-album/thumb/${encodeURIComponent(folder.coverId)}${q}`
+    const coverSrc = folder.cover
+      ? buildPcThumbUrl(folder.cover.id, folder.cover.relPath, folder.cover.mtime)
       : '';
+    const countLabel = folder.directImages > 0
+      ? `${folder.directImages} 张${folder.directDirs > 0 ? ` · ${folder.directDirs} 夹` : ''}`
+      : (folder.directDirs > 0 ? `${folder.directDirs} 个子夹` : '空目录');
     card.innerHTML = `
       <div class="folder-cover">
         ${coverSrc ? `<img src="${coverSrc}" alt="" loading="lazy">` : ''}
-        <span class="folder-count-pill">${folder.totalCount} 张</span>
+        <span class="folder-count-pill">${countLabel}</span>
       </div>
       <div class="folder-info">
         <span>📁</span>
         <span class="folder-name">${escapeHtml(folder.name)}</span>
+        ${folder.writable ? '<span class="folder-rw-dot">可读写</span>' : ''}
       </div>
     `;
     card.addEventListener('click', () => {
-      state.pcCurrentFolder = folder.path;
-      renderAll();
+      fetchPcDir(folder.path, 1, false, false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
     els.pcFoldersGrid.appendChild(card);
@@ -514,9 +608,8 @@ function renderAll() {
 
   els.btnAlbum.textContent = isCloud ? '上传手机照片到云端' : '从手机相册选择图片';
   els.btnCamera.textContent = isCloud ? '拍传' : '拍照';
-  els.lbDeleteLabel.textContent = isCloud ? '删除' : '移出';
+  els.lbDeleteLabel.textContent = isCloud || isPc ? '删除' : '移出';
   document.getElementById('lb-fav').classList.toggle('hidden', isPc);
-  document.getElementById('lb-delete').classList.toggle('hidden', isPc);
   document.querySelector('.seg-control').classList.toggle('hidden', isPc);
 
   if (needLogin) {
@@ -525,6 +618,7 @@ function renderAll() {
     els.toolbar.classList.add('hidden');
     els.emptyState.classList.add('hidden');
     els.emptyFav.classList.add('hidden');
+    els.pcLoadMoreWrap.classList.add('hidden');
     els.gallery.innerHTML = '';
     return;
   }
@@ -540,6 +634,7 @@ function renderAll() {
     els.toolbar.classList.add('hidden');
     els.emptyState.classList.add('hidden');
     els.emptyFav.classList.add('hidden');
+    els.pcLoadMoreWrap.classList.add('hidden');
     els.gallery.innerHTML = '';
     return;
   }
@@ -554,7 +649,7 @@ function renderAll() {
   const totalSize = photos.reduce((s, p) => s + p.size, 0);
 
   if (isPc) {
-    els.navStats.textContent = `${state.pcName} · 共 ${state.pcPhotos.length} 张 · ${Math.max(0, state.pcFolders.length - 1)} 文件夹`;
+    els.navStats.textContent = `${state.pcName} · 本目录 ${state.pcTotalInDir} 张 · ${state.pcSubfolders.length} 子夹`;
   } else {
     els.navStats.textContent = total > 0
       ? `${isCloud ? '云端' : '本地'} ${total} 张 · ${formatBytes(totalSize)}`
@@ -578,12 +673,16 @@ function renderAll() {
   els.btnLayout.textContent = LAYOUT_LABELS[state.layout];
 
   const visible = getVisiblePhotos();
-  const hasSubfolders = isPc && getPcDirectSubfolders().length > 0;
+  const hasSubfolders = isPc && state.pcSubfolders.length > 0;
 
   if (isPc) {
-    els.emptyTitle.textContent = hasSubfolders ? '' : '当前文件夹暂无图片';
-    els.emptyDesc.textContent = '请点击上方子文件夹进入，或点击「仅本层」切换为「含子目录」查看全部图片。';
-    els.emptyPrivacy.textContent = `只读连接自：${state.pcName} / ${state.pcRootName}`;
+    els.emptyTitle.textContent = state.pcWritable ? '上传文件夹还是空的' : '当前目录暂无图片';
+    els.emptyDesc.textContent = state.pcWritable
+      ? '点击上方「上传图片到此目录」或「拍传」，照片会直接写入电脑的这个新建文件夹，且支持继续新建子文件夹。'
+      : '点击上方子文件夹进入浏览，或点击「＋ 新建上传文件夹」在当前目录下创建一个可读写的专属上传空间。';
+    els.emptyPrivacy.textContent = state.pcWritable
+      ? `可读写上传区：${state.pcName} / ${state.pcCurrentFolder}`
+      : `只读保护（仅查看与下载，禁止删改原图）：${state.pcName}`;
   } else if (isCloud) {
     els.emptyTitle.textContent = '云端相册还是空的';
     els.emptyDesc.textContent = '点击上方「上传手机照片到云端」，服务器会自动生成 WebP 缩略图，任何设备登录口令即可随时秒开。';
@@ -628,6 +727,14 @@ function renderAll() {
     tile.addEventListener('click', () => openLightbox(idx));
     els.gallery.appendChild(tile);
   });
+
+  // 电脑相册分页按钮
+  const showMore = isPc && state.pcHasMore;
+  els.pcLoadMoreWrap.classList.toggle('hidden', !showMore);
+  if (showMore) {
+    const remaining = Math.max(0, state.pcTotalInDir - state.pcPhotos.length);
+    els.btnPcLoadMore.textContent = `加载更多（剩余 ${remaining} 张）`;
+  }
 
   if (state.lightboxOpen) {
     if (visible.length === 0) {
@@ -693,6 +800,18 @@ function renderLightboxPhoto() {
   els.lbFavIcon.textContent = photo.favorite ? '★' : '☆';
   els.lbFavIcon.style.color = photo.favorite ? '#facc15' : '#ffffff';
   els.lbFavLabel.textContent = photo.favorite ? '已收藏' : '收藏';
+
+  // 下载按钮（云端与电脑相册均支持一键下载原图）
+  const showDownload = state.source === 'pc' || state.source === 'cloud';
+  els.lbDownload.classList.toggle('hidden', !showDownload);
+  if (showDownload) {
+    els.lbDownload.href = photo.downloadUrl || photo.fullUrl;
+    els.lbDownload.setAttribute('download', photo.name);
+  }
+
+  // 删除按钮：电脑相册仅在新建的可读写文件夹内允许删除，原始只读图严格隐藏
+  const canDelete = state.source !== 'pc' || Boolean(photo.writable);
+  document.getElementById('lb-delete').classList.toggle('hidden', !canDelete);
 
   els.infoName.textContent = photo.relPath || photo.name;
   els.infoDim.textContent = photo.dimText;
@@ -870,8 +989,13 @@ async function init() {
   els.pcBrowser = document.getElementById('pc-browser');
   els.pcBtnUp = document.getElementById('pc-btn-up');
   els.pcBreadcrumb = document.getElementById('pc-breadcrumb');
-  els.pcBtnRecursive = document.getElementById('pc-btn-recursive');
+  els.pcRwBadge = document.getElementById('pc-rw-badge');
+  els.pcBtnMkdir = document.getElementById('pc-btn-mkdir');
+  els.pcBtnUpload = document.getElementById('pc-btn-upload');
+  els.pcBtnCamera = document.getElementById('pc-btn-camera');
   els.pcFoldersGrid = document.getElementById('pc-folders-grid');
+  els.pcLoadMoreWrap = document.getElementById('pc-load-more-wrap');
+  els.btnPcLoadMore = document.getElementById('btn-pc-load-more');
   els.toolbar = document.getElementById('toolbar');
   els.countAll = document.getElementById('count-all');
   els.countFav = document.getElementById('count-fav');
@@ -895,6 +1019,7 @@ async function init() {
   els.lbInfoDrawer = document.getElementById('lb-info-drawer');
   els.lbFavIcon = document.getElementById('lb-fav-icon');
   els.lbFavLabel = document.getElementById('lb-fav-label');
+  els.lbDownload = document.getElementById('lb-download');
   els.lbDeleteLabel = document.getElementById('lb-delete-label');
   els.infoName = document.getElementById('info-name');
   els.infoDim = document.getElementById('info-dim');
@@ -917,7 +1042,7 @@ async function init() {
       state.source = 'cloud';
     }
     if (state.cloudToken) {
-      if (state.source === 'pc') await fetchPcIndex(false, true);
+      if (state.source === 'pc') await fetchPcDir('', 1, false, true);
       else await fetchCloudList(true);
     }
   } else {
@@ -933,27 +1058,37 @@ async function init() {
       if (state.source === 'cloud' && state.cloudToken) {
         fetchCloudList(false);
       } else if (state.source === 'pc' && state.cloudToken) {
-        fetchPcIndex(false, false);
+        fetchPcDir(state.pcCurrentFolder, 1, false, false);
       }
     });
   });
 
   document.getElementById('btn-pc-retry').addEventListener('click', () => {
-    fetchPcIndex(true, false);
+    fetchPcDir(state.pcCurrentFolder, 1, false, false);
   });
 
   els.pcBtnUp.addEventListener('click', () => {
     if (!state.pcCurrentFolder) return;
     const parts = state.pcCurrentFolder.split('/');
     parts.pop();
-    state.pcCurrentFolder = parts.join('/');
-    renderAll();
+    fetchPcDir(parts.join('/'), 1, false, false);
   });
 
-  els.pcBtnRecursive.addEventListener('click', () => {
-    state.pcIncludeSubfolders = !state.pcIncludeSubfolders;
-    renderAll();
+  els.pcBtnMkdir.addEventListener('click', createPcFolder);
+  els.pcBtnUpload.addEventListener('click', () => els.inputAlbum.click());
+  els.pcBtnCamera.addEventListener('click', () => els.inputCamera.click());
+  els.btnPcLoadMore.addEventListener('click', () => {
+    fetchPcDir(state.pcCurrentFolder, state.pcPage + 1, true, false);
   });
+
+  // 滚到底部自动加载电脑相册下一页
+  window.addEventListener('scroll', () => {
+    if (state.source !== 'pc' || !state.pcHasMore || state.pcLoadingMore) return;
+    const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 280;
+    if (nearBottom) {
+      fetchPcDir(state.pcCurrentFolder, state.pcPage + 1, true, true);
+    }
+  }, { passive: true });
 
   els.btnCloudSettings.addEventListener('click', () => {
     if (!window.confirm('退出当前远程登录并重新配置服务器地址/口令？')) return;
@@ -961,7 +1096,7 @@ async function init() {
     state.cloudToken = '';
     state.cloudPhotos = [];
     state.pcPhotos = [];
-    state.pcFolders = [];
+    state.pcSubfolders = [];
     localStorage.removeItem(STORAGE_CLOUD_TOKEN);
     els.cloudUrlInput.value = state.cloudUrl || window.location.origin;
     renderAll();
@@ -979,8 +1114,10 @@ async function init() {
   [els.inputAlbum, els.inputCamera, els.inputFolder].forEach((input) => {
     input.addEventListener('change', (e) => {
       if (state.source === 'cloud') {
-        uploadCloudFiles(e.target.files);
-      } else if (state.source === 'local') {
+        uploadRemoteFiles(e.target.files, 'cloud');
+      } else if (state.source === 'pc') {
+        uploadRemoteFiles(e.target.files, 'pc');
+      } else {
         importLocalFiles(e.target.files);
       }
       e.target.value = '';
@@ -992,7 +1129,9 @@ async function init() {
     e.preventDefault();
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       if (state.source === 'cloud' && state.cloudAuthenticated) {
-        uploadCloudFiles(e.dataTransfer.files);
+        uploadRemoteFiles(e.dataTransfer.files, 'cloud');
+      } else if (state.source === 'pc' && state.cloudAuthenticated && state.pcWritable) {
+        uploadRemoteFiles(e.dataTransfer.files, 'pc');
       } else if (state.source === 'local') {
         importLocalFiles(e.dataTransfer.files);
       }
@@ -1006,8 +1145,8 @@ async function init() {
       return;
     }
     if (state.source === 'pc') {
-      fetchPcIndex(true, false);
-      showToast('正在重新扫描电脑目录...');
+      fetchPcDir(state.pcCurrentFolder, 1, false, false);
+      showToast('正在刷新当前电脑目录...');
       return;
     }
     if (!window.confirm('确定清空当前浏览器中的本地图片列表？（不会删除手机原图）')) return;
@@ -1030,7 +1169,11 @@ async function init() {
 
   els.btnSort.addEventListener('click', () => {
     state.sort = SORTS[(SORTS.indexOf(state.sort) + 1) % SORTS.length];
-    renderAll();
+    if (state.source === 'pc' && state.pcOnline) {
+      fetchPcDir(state.pcCurrentFolder, 1, false, false);
+    } else {
+      renderAll();
+    }
   });
 
   els.btnLayout.addEventListener('click', () => {
@@ -1088,10 +1231,33 @@ async function init() {
   });
 
   document.getElementById('lb-delete').addEventListener('click', async () => {
-    if (state.source === 'pc') return;
     const visible = getVisiblePhotos();
     const current = visible[state.lightboxIndex];
     if (!current) return;
+
+    if (state.source === 'pc') {
+      if (!current.writable) {
+        showToast('原始只读图片受保护，不能删除');
+        return;
+      }
+      if (!window.confirm(`确定删除上传区中的图片「${current.name}」？`)) return;
+      try {
+        const qs = new URLSearchParams({ relPath: current.relPath });
+        const res = await fetch(`${normalizeUrl(state.cloudUrl)}/api/pc-album/item?${qs}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${state.cloudToken}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '删除失败');
+        state.pcPhotos = state.pcPhotos.filter((p) => p.relPath !== current.relPath);
+        state.pcTotalInDir = Math.max(0, state.pcTotalInDir - 1);
+        renderAll();
+        showToast('已删除');
+      } catch (err) {
+        showToast(err.message || '删除失败');
+      }
+      return;
+    }
 
     if (state.source === 'cloud') {
       if (!window.confirm('确定从云服务器永久删除这张照片？')) return;

@@ -639,7 +639,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown files endpoint' });
     }
 
-    // 电脑相册 API（通过反向 WebSocket 桥接读取在线本地电脑文件夹，强制 Token 鉴权）
+    // 电脑相册 API（按目录懒加载 + 分页 + 1.5GB LRU 缩略图缓存 + 并发队列 + 可读写上传沙盒）
     if (pathname.startsWith('/api/pc-album/')) {
       const token = extractToken(req, urlObj);
       if (!verifyToken(token)) {
@@ -656,46 +656,44 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      if (pathname === '/api/pc-album/index' && req.method === 'GET') {
+      // 按目录分页列表（毫秒级响应，支持超大规模磁盘）
+      if (pathname === '/api/pc-album/dir' && req.method === 'GET') {
         if (!isPcOnline()) {
           return sendJson(res, 200, {
             ok: true,
             online: false,
             pcName: pcBridge.pcName,
             lastSeenAt: pcBridge.lastSeenAt,
-            folders: [],
+            subfolders: [],
             photos: []
           });
         }
-        const forceRefresh = urlObj.searchParams.get('refresh') === '1';
-        const now = Date.now();
-        if (!forceRefresh && pcBridge.cachedIndex && now - pcBridge.cachedIndexAt < 15000) {
-          return sendJson(res, 200, {
-            ok: true,
-            online: true,
-            pcName: pcBridge.pcName,
-            ...pcBridge.cachedIndex
-          });
-        }
-        const resp = await callPcAgent({ cmd: 'scan' }, 20000);
-        pcBridge.cachedIndex = resp.data;
-        pcBridge.cachedIndexAt = Date.now();
+        const folderPath = urlObj.searchParams.get('path') || '';
+        const page = Math.max(1, Number(urlObj.searchParams.get('page') || 1));
+        const pageSize = Math.min(120, Math.max(12, Number(urlObj.searchParams.get('pageSize') || 60)));
+        const sort = urlObj.searchParams.get('sort') || 'newest';
+        const resp = await callPcAgent({ cmd: 'list_dir', folderPath, page, pageSize, sort }, 25000);
         if (resp.data && resp.data.rootName) pcBridge.rootName = resp.data.rootName;
         return sendJson(res, 200, {
           ok: true,
           online: true,
-          pcName: pcBridge.pcName,
           ...resp.data
         });
       }
 
-      if (pathname.startsWith('/api/pc-album/thumb/') && req.method === 'GET') {
-        const id = decodeURIComponent(pathname.slice('/api/pc-album/thumb/'.length)).replace(/[^a-zA-Z0-9_-]/g, '');
-        if (!id) return sendJson(res, 400, { error: '无效照片 ID' });
+      // 缩略图（1.5GB LRU 热缓存 + 同键去重 + 4 并发队列）
+      if (pathname === '/api/pc-album/thumb' && req.method === 'GET') {
+        const id = String(urlObj.searchParams.get('id') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const relPath = urlObj.searchParams.get('relPath') || '';
+        const mtime = String(urlObj.searchParams.get('mtime') || '0').replace(/[^0-9]/g, '');
+        if (!id || !relPath) return sendJson(res, 400, { error: '缺少照片参数' });
 
-        const cachePath = path.join(PC_THUMBS_DIR, `${id}.webp`);
+        const cacheKey = `${id}_${mtime}`;
+        const cachePath = path.join(PC_THUMBS_DIR, `${cacheKey}.webp`);
         if (fs.existsSync(cachePath)) {
           const st = await fsp.stat(cachePath);
+          const now = new Date();
+          fsp.utimes(cachePath, now, st.mtime).catch(() => {});
           res.writeHead(200, {
             'Content-Type': 'image/webp',
             'Content-Length': st.size,
@@ -709,49 +707,73 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 503, { error: '本地电脑当前离线' });
         }
 
-        const resp = await callPcAgent({ cmd: 'thumb', id }, 25000);
-        let outBuf = resp.binary;
-        let outType = resp.contentType || 'image/webp';
-
-        if (outType !== 'image/webp' && outBuf && outBuf.length > 0) {
-          try {
-            outBuf = await sharp(outBuf, { failOn: 'none' })
-              .rotate()
-              .resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true })
-              .webp({ quality: 78 })
-              .toBuffer();
-            outType = 'image/webp';
-          } catch {}
-        }
-
-        if (outType === 'image/webp' && outBuf && outBuf.length > 0) {
-          fsp.writeFile(cachePath, outBuf).catch(() => {});
-        }
-
+        const result = await fetchPcThumbDeduped(cacheKey, relPath, cachePath);
         res.writeHead(200, {
-          'Content-Type': outType,
-          'Content-Length': outBuf.length,
+          'Content-Type': result.contentType,
+          'Content-Length': result.buf.length,
           'Cache-Control': 'private, max-age=604800'
         });
+        res.end(result.buf);
+        return;
+      }
+
+      // 原图查看 / 下载（流式转发，不永久占用阿里云盘）
+      if (pathname === '/api/pc-album/raw' && req.method === 'GET') {
+        const relPath = urlObj.searchParams.get('relPath') || '';
+        const download = urlObj.searchParams.get('download') === '1';
+        if (!relPath) return sendJson(res, 400, { error: '缺少照片路径' });
+        if (!isPcOnline()) {
+          return sendJson(res, 503, { error: '本地电脑当前离线' });
+        }
+        const resp = await callPcAgent({ cmd: 'raw', relPath }, 45000);
+        const outBuf = resp.binary;
+        const filename = sanitizeFilename(resp.filename || path.basename(relPath));
+        const headers = {
+          'Content-Type': resp.contentType || 'application/octet-stream',
+          'Content-Length': outBuf.length,
+          'Cache-Control': 'private, max-age=3600'
+        };
+        if (download) {
+          headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`;
+        }
+        res.writeHead(200, headers);
         res.end(outBuf);
         return;
       }
 
-      if (pathname.startsWith('/api/pc-album/raw/') && req.method === 'GET') {
-        const id = decodeURIComponent(pathname.slice('/api/pc-album/raw/'.length)).replace(/[^a-zA-Z0-9_-]/g, '');
-        if (!id) return sendJson(res, 400, { error: '无效照片 ID' });
-        if (!isPcOnline()) {
-          return sendJson(res, 503, { error: '本地电脑当前离线' });
-        }
-        const resp = await callPcAgent({ cmd: 'raw', id }, 45000);
-        const outBuf = resp.binary;
-        res.writeHead(200, {
-          'Content-Type': resp.contentType || 'application/octet-stream',
-          'Content-Length': outBuf.length,
-          'Cache-Control': 'private, max-age=3600'
-        });
-        res.end(outBuf);
-        return;
+      // 在选中的父文件夹下新建可读写上传目录（或在其内部新建子文件夹）
+      if (pathname === '/api/pc-album/mkdir' && req.method === 'POST') {
+        if (!isPcOnline()) return sendJson(res, 503, { error: '本地电脑当前离线' });
+        const raw = await readBodyBuffer(req, 8 * 1024);
+        let body = {};
+        try { body = JSON.parse(raw.toString('utf8')); } catch {}
+        const resp = await callPcAgent({
+          cmd: 'mkdir',
+          parentPath: body.parentPath || '',
+          name: body.name || ''
+        }, 15000);
+        return sendJson(res, 200, { ok: true, folder: resp.folder });
+      }
+
+      // 上传手机图片到可读写文件夹（直接经二进制 WebSocket 写入家里电脑硬盘）
+      if (pathname === '/api/pc-album/upload' && req.method === 'POST') {
+        if (!isPcOnline()) return sendJson(res, 503, { error: '本地电脑当前离线' });
+        const folderPath = (() => {
+          try { return decodeURIComponent(String(req.headers['x-target-dir'] || '')); } catch { return ''; }
+        })();
+        const filename = sanitizeFilename(req.headers['x-filename']);
+        const buf = await readBodyBuffer(req, MAX_UPLOAD_BYTES);
+        if (!buf.length) return sendJson(res, 400, { error: '空文件' });
+        const resp = await callPcAgentBinary({ cmd: 'upload', folderPath, filename }, buf, 45000);
+        return sendJson(res, 200, { ok: true, photo: resp.photo });
+      }
+
+      // 删除（电脑端严格校验仅允许删除新建可读写目录里的内容，原图一律 403）
+      if (pathname === '/api/pc-album/item' && req.method === 'DELETE') {
+        if (!isPcOnline()) return sendJson(res, 503, { error: '本地电脑当前离线' });
+        const relPath = urlObj.searchParams.get('relPath') || '';
+        await callPcAgent({ cmd: 'delete', relPath }, 15000);
+        return sendJson(res, 200, { ok: true });
       }
 
       return sendJson(res, 404, { error: 'Unknown pc-album endpoint' });
@@ -802,6 +824,112 @@ function callPcAgent(payload, timeoutMs = 20000) {
     pcBridge.pending.set(reqId, { resolve, reject, timer });
     pcBridge.ws.send(JSON.stringify({ reqId, ...payload }));
   });
+}
+
+function callPcAgentBinary(headerPayload, binaryBuf, timeoutMs = 45000) {
+  return new Promise((resolve, reject) => {
+    if (!isPcOnline()) {
+      reject(Object.assign(new Error('本地电脑当前离线'), { status: 503 }));
+      return;
+    }
+    const reqId = crypto.randomBytes(6).toString('hex');
+    const timer = setTimeout(() => {
+      pcBridge.pending.delete(reqId);
+      reject(Object.assign(new Error('上传到本地电脑超时'), { status: 504 }));
+    }, timeoutMs);
+
+    pcBridge.pending.set(reqId, { resolve, reject, timer });
+    const headerBuf = Buffer.from(JSON.stringify({ reqId, ...headerPayload }), 'utf8');
+    const lenBuf = Buffer.alloc(4);
+    lenBuf.writeUInt32BE(headerBuf.length, 0);
+    pcBridge.ws.send(Buffer.concat([lenBuf, headerBuf, binaryBuf]));
+  });
+}
+
+// 云端 1.5GB 缩略图 LRU 淘汰 + 4 并发队列 + 同 ID 去重
+const MAX_PC_THUMB_CACHE_BYTES = 1536 * 1024 * 1024; // 1.5 GB
+const inflightPcThumbs = new Map();
+const pcThumbQueue = [];
+let activePcThumbJobs = 0;
+let pcThumbWriteCount = 0;
+
+function runInPcThumbQueue(fn) {
+  return new Promise((resolve, reject) => {
+    const start = async () => {
+      activePcThumbJobs++;
+      try {
+        resolve(await fn());
+      } catch (err) {
+        reject(err);
+      } finally {
+        activePcThumbJobs--;
+        if (pcThumbQueue.length > 0) pcThumbQueue.shift()();
+      }
+    };
+    if (activePcThumbJobs < 4) start();
+    else pcThumbQueue.push(start);
+  });
+}
+
+async function pruneCloudPcThumbCache() {
+  try {
+    const names = await fsp.readdir(PC_THUMBS_DIR);
+    const items = [];
+    let total = 0;
+    for (const n of names) {
+      const full = path.join(PC_THUMBS_DIR, n);
+      try {
+        const st = await fsp.stat(full);
+        total += st.size;
+        items.push({ full, size: st.size, atime: st.atimeMs || st.mtimeMs });
+      } catch {}
+    }
+    if (total <= MAX_PC_THUMB_CACHE_BYTES) return;
+    items.sort((a, b) => a.atime - b.atime);
+    const target = MAX_PC_THUMB_CACHE_BYTES * 0.8;
+    for (const item of items) {
+      if (total <= target) break;
+      await fsp.unlink(item.full).catch(() => {});
+      total -= item.size;
+    }
+  } catch (err) {
+    console.warn('[pc-thumbs] prune failed:', err.message);
+  }
+}
+
+function fetchPcThumbDeduped(cacheKey, relPath, cachePath) {
+  if (inflightPcThumbs.has(cacheKey)) {
+    return inflightPcThumbs.get(cacheKey);
+  }
+  const promise = runInPcThumbQueue(async () => {
+    if (fs.existsSync(cachePath)) {
+      return { buf: await fsp.readFile(cachePath), contentType: 'image/webp' };
+    }
+    const resp = await callPcAgent({ cmd: 'thumb', relPath }, 30000);
+    let outBuf = resp.binary;
+    let outType = resp.contentType || 'image/webp';
+    if (outType !== 'image/webp' && outBuf && outBuf.length > 0) {
+      try {
+        outBuf = await sharp(outBuf, { failOn: 'none' })
+          .rotate()
+          .resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 76 })
+          .toBuffer();
+        outType = 'image/webp';
+      } catch {}
+    }
+    if (outType === 'image/webp' && outBuf && outBuf.length > 0) {
+      fsp.writeFile(cachePath, outBuf).catch(() => {});
+      pcThumbWriteCount++;
+      if (pcThumbWriteCount % 50 === 0) pruneCloudPcThumbCache();
+    }
+    return { buf: outBuf, contentType: outType };
+  }).finally(() => {
+    inflightPcThumbs.delete(cacheKey);
+  });
+
+  inflightPcThumbs.set(cacheKey, promise);
+  return promise;
 }
 
 pcBridgeWss.on('connection', (ws, req) => {

@@ -88,7 +88,12 @@
       <div class="pc-path-bar">
         <button id="pc-btn-up" class="pc-up-btn" type="button">↑ 上级</button>
         <div id="pc-breadcrumb" class="pc-breadcrumb">全部目录</div>
-        <button id="pc-btn-recursive" class="pc-scope-toggle" type="button">仅本层</button>
+        <span id="pc-rw-badge" class="pc-rw-badge">只读保护</span>
+      </div>
+      <div class="pc-actions-row">
+        <button id="pc-btn-mkdir" class="btn-secondary pc-action-btn" type="button">＋ 新建上传文件夹</button>
+        <button id="pc-btn-upload" class="btn-primary pc-action-btn hidden" type="button">上传图片到此目录</button>
+        <button id="pc-btn-camera" class="btn-secondary pc-action-btn-sm hidden" type="button">拍传</button>
       </div>
       <div id="pc-folders-grid" class="pc-folders-grid hidden"></div>
     </section>
@@ -132,6 +137,11 @@
 
     <!-- 照片画廊容器 -->
     <main id="gallery" class="gallery grid-3"></main>
+
+    <!-- 电脑相册分页加载更多 -->
+    <div id="pc-load-more-wrap" class="load-more-wrap hidden">
+      <button id="btn-pc-load-more" class="load-more-btn" type="button">加载更多照片</button>
+    </div>
   </div>
 
   <!-- 沉浸式全屏灯箱（支持双指缩放、双击放大、左右滑动） -->
@@ -177,6 +187,10 @@
         <span class="lb-tool-icon">ⓘ</span>
         <span>信息</span>
       </button>
+      <a id="lb-download" class="lb-tool hidden" href="#" download>
+        <span class="lb-tool-icon">⬇</span>
+        <span>下载</span>
+      </a>
       <button id="lb-delete" class="lb-tool danger" type="button">
         <span class="lb-tool-icon">✕</span>
         <span id="lb-delete-label">移出</span>
