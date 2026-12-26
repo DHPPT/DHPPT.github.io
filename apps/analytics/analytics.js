@@ -119,13 +119,24 @@ function renderSummary(s) {
   if (!s.topIps || s.topIps.length === 0) {
     els.panelIps.innerHTML = '<div class="empty-tip">暂无 IP 访问记录</div>';
   } else {
-    els.panelIps.innerHTML = s.topIps.map((item) => `
+    els.panelIps.innerHTML = s.topIps.map((item) => {
+      const geo = item.geo || {};
+      const isMe = item.ip === s.yourIp;
+      const geoText = [geo.location, geo.isp].filter(Boolean).join(' · ');
+      const tagHtml = isMe
+        ? '<span class="dev-tag me">我</span>'
+        : geo.tag
+          ? `<span class="dev-tag ${geo.isCloud || geo.tag === '阿里云' ? 'bot' : ''}">${escapeHtml(geo.tag)}</span>`
+          : '';
+      return `
       <div class="rec-row">
         <div class="rec-left">
           <div class="rec-main">
             <span class="rec-ip">${escapeHtml(item.ip)}</span>
             <span class="dev-tag ${item.isBot ? 'bot' : ''}">${escapeHtml(item.device)}</span>
+            ${tagHtml}
           </div>
+          ${geoText ? `<div class="rec-geo">📍 ${escapeHtml(geoText)}</div>` : ''}
           <div class="rec-sub">常看：${escapeHtml(item.topPage)} · 首访 ${formatTime(item.firstSeen)}</div>
         </div>
         <div class="rec-right">
@@ -133,27 +144,39 @@ function renderSummary(s) {
           <div class="rec-time">最近 ${formatTime(item.lastSeen)}</div>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   // 最近访问时间轴
   if (!s.recent || s.recent.length === 0) {
     els.panelRecent.innerHTML = '<div class="empty-tip">暂无最近访问明细</div>';
   } else {
-    els.panelRecent.innerHTML = s.recent.map((r) => `
+    els.panelRecent.innerHTML = s.recent.map((r) => {
+      const geo = r.geo || {};
+      const isMe = r.ip === s.yourIp;
+      const loc = geo.location || '';
+      const tagHtml = isMe
+        ? '<span class="dev-tag me">我</span>'
+        : geo.tag
+          ? `<span class="dev-tag ${geo.isCloud || geo.tag === '阿里云' ? 'bot' : ''}">${escapeHtml(geo.tag)}</span>`
+          : '';
+      return `
       <div class="rec-row">
         <div class="rec-left">
           <div class="rec-main">
             <span class="rec-ip">${escapeHtml(r.ip)}</span>
             <span class="dev-tag ${r.isBot ? 'bot' : ''}">${escapeHtml(r.device)}</span>
+            ${tagHtml}
           </div>
-          <div class="rec-sub">访问：${escapeHtml(r.pageLabel || r.page)}</div>
+          <div class="rec-sub">${escapeHtml(r.pageLabel || r.page)}${loc ? ` · ${escapeHtml(loc)}` : ''}</div>
         </div>
         <div class="rec-right">
           <div class="rec-time">${formatTime(r.time, true)}</div>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 }
 

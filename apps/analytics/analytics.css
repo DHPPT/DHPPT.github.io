@@ -402,6 +402,18 @@ a {
   background: rgba(245, 158, 11, 0.16);
 }
 
+.dev-tag.me {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.rec-geo {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
 .rec-sub {
   margin-top: 3px;
   font-size: 11px;

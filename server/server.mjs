@@ -26,6 +26,8 @@ const FILES_DIR = path.join(DATA_DIR, 'files');
 const TRANSFER_DIR = path.join(DATA_DIR, 'public-transfer');
 const TRANSFER_META_FILE = path.join(TRANSFER_DIR, '.transfer-meta.json');
 const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
+const IP_GEO_CACHE_FILE = path.join(DATA_DIR, 'ip-geo-cache.json');
+const MAX_IP_GEO_CACHE = 2000;
 const OS_TR_CACHE_FILE = path.join(DATA_DIR, 'os-tr-cache.json');
 const MAX_OS_TR_CACHE = 2000;
 const MAX_TRANSFER_TOTAL_BYTES = 1024 * 1024 * 1024; // 严格 1 GB 总上限
@@ -534,6 +536,129 @@ async function getOpensourceFeed(source, sub, page, refresh) {
     osFeedCache.delete(firstKey);
   }
   return { ...data, cachedAt: now, fromCache: false };
+}
+
+// ===================== 极轻量 IP 归属地与机房识别（批量查询 + 落盘缓存） =====================
+const ipGeoCache = new Map();
+try {
+  const rawGeo = await fsp.readFile(IP_GEO_CACHE_FILE, 'utf8');
+  const parsedGeo = JSON.parse(rawGeo);
+  if (parsedGeo && typeof parsedGeo === 'object') {
+    for (const [ip, info] of Object.entries(parsedGeo)) {
+      if (info && typeof info === 'object') ipGeoCache.set(ip, info);
+    }
+  }
+} catch {}
+
+let ipGeoDirty = false;
+let ipGeoTimer = null;
+let ipGeoWriteChain = Promise.resolve();
+
+function scheduleIpGeoFlush() {
+  ipGeoDirty = true;
+  if (ipGeoTimer) return;
+  ipGeoTimer = setTimeout(() => {
+    ipGeoTimer = null;
+    if (!ipGeoDirty) return;
+    ipGeoDirty = false;
+    while (ipGeoCache.size > MAX_IP_GEO_CACHE) {
+      const firstKey = ipGeoCache.keys().next().value;
+      ipGeoCache.delete(firstKey);
+    }
+    const snap = JSON.stringify(Object.fromEntries(ipGeoCache.entries()));
+    ipGeoWriteChain = ipGeoWriteChain.then(async () => {
+      const tmp = `${IP_GEO_CACHE_FILE}.tmp`;
+      await fsp.writeFile(tmp, snap, 'utf8');
+      await fsp.rename(tmp, IP_GEO_CACHE_FILE);
+    }).catch((err) => console.error('Persist ip-geo-cache failed:', err));
+  }, 8000);
+}
+
+function isPrivateIp(ip) {
+  return /^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1|fc|fd|fe80)/i.test(String(ip || ''));
+}
+
+function simplifyIsp(isp, org) {
+  const combined = `${isp || ''} ${org || ''}`;
+  if (/unicom|china169/i.test(combined)) return '中国联通';
+  if (/chinanet|china telecom|chinatelecom/i.test(combined)) return '中国电信';
+  if (/china mobile|cmnet|cmcc/i.test(combined)) return '中国移动';
+  if (/alibaba|aliyun/i.test(combined)) return '阿里云/阿里';
+  if (/tencent/i.test(combined)) return '腾讯云';
+  if (/huawei/i.test(combined)) return '华为云';
+  if (/shadowserver/i.test(combined)) return 'Shadowserver 扫描';
+  return String(org || isp || '').replace(/\s+/g, ' ').trim().slice(0, 26);
+}
+
+function formatGeoRecord(g) {
+  const parts = [];
+  const country = String(g.country || '').trim();
+  const region = String(g.regionName || '').replace(/省|市|自治区|回族|维吾尔|壮族|特别行政区/g, '').trim();
+  const city = String(g.city || '').replace(/市$/g, '').trim();
+  if (country) parts.push(country);
+  if (region && region !== country) parts.push(region);
+  if (city && city !== region && city !== country) parts.push(city);
+  const location = parts.join(' ') || '未知地区';
+  const rawMeta = `${g.isp || ''} ${g.org || ''}`;
+  const isp = simplifyIsp(g.isp, g.org);
+  const isAli = /alibaba|aliyun/i.test(rawMeta);
+  const isScannerOrCloud = Boolean(g.hosting) || /shadowserver|digitalocean|linode|akamai|amazon|aws|google|hetzner|ovh|vultr|vps|cloud|hosting|datacenter|server|censys|shodan/i.test(rawMeta);
+  let tag = '';
+  if (isAli) tag = '阿里云';
+  else if (isScannerOrCloud) tag = '机房/扫描';
+  else if (country && country !== '中国') tag = '海外';
+  return {
+    location,
+    isp,
+    tag,
+    isCloud: !isAli && isScannerOrCloud
+  };
+}
+
+async function resolveIpGeos(ipList) {
+  const unique = [...new Set(ipList.filter(Boolean))];
+  const missing = [];
+  for (const ip of unique) {
+    if (isPrivateIp(ip)) {
+      if (!ipGeoCache.has(ip)) {
+        ipGeoCache.set(ip, { location: '本机/内网', isp: '内网', tag: '', isCloud: false });
+      }
+      continue;
+    }
+    if (!ipGeoCache.has(ip)) {
+      missing.push(ip);
+    }
+  }
+
+  if (missing.length > 0) {
+    // ip-api 批量接口一次最多查 100 个 IP，耗时约 150ms
+    const batch = missing.slice(0, 80);
+    try {
+      const res = await fetch('http://ip-api.com/batch?lang=zh-CN&fields=status,query,country,regionName,city,isp,org,hosting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(batch),
+        signal: AbortSignal.timeout(3500)
+      });
+      if (res.ok) {
+        const arr = await res.json();
+        if (Array.isArray(arr)) {
+          for (const item of arr) {
+            if (item && item.query && item.status === 'success') {
+              ipGeoCache.set(item.query, formatGeoRecord(item));
+            }
+          }
+          scheduleIpGeoFlush();
+        }
+      }
+    } catch {}
+  }
+
+  const out = {};
+  for (const ip of unique) {
+    out[ip] = ipGeoCache.get(ip) || { location: '未知地区', isp: '', tag: '', isCloud: false };
+  }
+  return out;
 }
 
 const SAFE_INLINE_IMG_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif']);
@@ -1378,7 +1503,7 @@ const server = http.createServer(async (req, res) => {
           .map(([page, count]) => ({ page, label: PAGE_LABELS[page] || page, count }))
           .sort((a, b) => b.count - a.count);
 
-        const topIps = Object.values(analytics.ipProfiles)
+        const topIpsRaw = Object.values(analytics.ipProfiles)
           .map((p) => {
             const favEntry = Object.entries(p.pages || {}).sort((a, b) => b[1] - a[1])[0];
             return {
@@ -1394,6 +1519,17 @@ const server = http.createServer(async (req, res) => {
           .sort((a, b) => b.lastSeen - a.lastSeen)
           .slice(0, 120);
 
+        const recentRaw = analytics.recent.slice(0, 120);
+        const myIp = getClientIp(req);
+        const geoMap = await resolveIpGeos([
+          myIp,
+          ...topIpsRaw.map((x) => x.ip),
+          ...recentRaw.map((x) => x.ip)
+        ]);
+
+        const topIps = topIpsRaw.map((x) => ({ ...x, geo: geoMap[x.ip] || null }));
+        const recent = recentRaw.map((x) => ({ ...x, geo: geoMap[x.ip] || null }));
+
         let storageBytes = 0;
         try {
           const st = await fsp.stat(ANALYTICS_FILE);
@@ -1404,7 +1540,8 @@ const server = http.createServer(async (req, res) => {
 
         return sendJson(res, 200, {
           ok: true,
-          yourIp: getClientIp(req),
+          yourIp: myIp,
+          yourGeo: geoMap[myIp] || null,
           ignoredIps: analytics.ignoredIps,
           storageBytes,
           today: {
@@ -1422,7 +1559,7 @@ const server = http.createServer(async (req, res) => {
           last7Days,
           topPages,
           topIps,
-          recent: analytics.recent.slice(0, 120)
+          recent
         });
       }
 
